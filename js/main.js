@@ -257,7 +257,7 @@ function closeDrawer() {
   state.drawerOpen = false;
   dom.drawer.classList.remove('is-open');
   dom.drawer.setAttribute('aria-hidden', 'true');
-  carScene.clearSelection();
+  carScene?.clearSelection();
   syncDockActiveState();
 
   drawerHideTimer = window.setTimeout(() => {
@@ -282,7 +282,7 @@ function openZone(zoneId) {
   if (!zone) return;
 
   state.activeZoneId = zoneId;
-  carScene.focusZone(zoneId);
+  carScene?.focusZone(zoneId);
   renderZonePanel();
   openDrawer('zone');
 }
@@ -717,49 +717,59 @@ function renderCatalogGrid(query = '') {
 }
 
 // =========================================================================
-// Inicializácia 3D scény
+// Inicializácia stavu, UI a 3D scény
 // =========================================================================
-const carScene = new CarShowroomScene({
-  container: dom.canvasMount,
-  hotspotLayer: dom.hotspotsLayer,
-  hoverTooltip: dom.hoverTooltip,
-  onZoneSelect: (zoneId) => {
-    state.activeZoneId = zoneId;
-    renderZonePanel();
-    openDrawer('zone');
-  },
-  onLoadProgress: (percent, label) => {
-    dom.sceneLoaderBar.style.width = `${percent}%`;
-    dom.sceneLoaderText.textContent = label;
-  },
-  onLoadComplete: ({ source, url }) => {
-    dom.sceneLoader.classList.add('is-done');
-    if (source === 'glb') {
-      dom.activeModelStatus.textContent = `Aktívny model: Vlastný 3D model (${url || 'lokálny .glb'})`;
-      showToast('Vlastný 3D model (.glb) bol úspešne načítaný.');
-    } else {
-      dom.activeModelStatus.textContent =
-        'Aktívny model: Vstavaný 3D sportback (otváracia kapota a dvere)';
-    }
-  },
-  onFallbackActivated: (reason) => {
-    dom.sceneLoader.classList.add('is-done');
-    dom.webglFallback.classList.remove('hidden');
-    dom.webglFallbackText.textContent = reason;
-  }
-});
+let carScene = null;
 
-// =========================================================================
-// Event listenery
-// =========================================================================
 loadPersistedState();
 renderBottomDockZones();
 syncAllCalculatorViews();
 
+try {
+  carScene = new CarShowroomScene({
+    container: dom.canvasMount,
+    hotspotLayer: dom.hotspotsLayer,
+    hoverTooltip: dom.hoverTooltip,
+    onZoneSelect: (zoneId) => {
+      state.activeZoneId = zoneId;
+      renderZonePanel();
+      openDrawer('zone');
+    },
+    onLoadProgress: (percent, label) => {
+      dom.sceneLoaderBar.style.width = `${percent}%`;
+      dom.sceneLoaderText.textContent = label;
+    },
+    onLoadComplete: ({ source, url }) => {
+      dom.sceneLoader.classList.add('is-done');
+      if (source === 'glb') {
+        dom.activeModelStatus.textContent = `Aktívny model: Vlastný 3D model (${url || 'lokálny .glb'})`;
+        showToast('Vlastný 3D model (.glb) bol úspešne načítaný.');
+      } else {
+        dom.activeModelStatus.textContent =
+          'Aktívny model: Vstavaný 3D sportback (otváracia kapota a dvere)';
+      }
+    },
+    onFallbackActivated: (reason) => {
+      dom.sceneLoader.classList.add('is-done');
+      dom.webglFallback.classList.remove('hidden');
+      dom.webglFallbackText.textContent = reason;
+    }
+  });
+} catch (error) {
+  console.error('Chyba pri spúšťaní 3D scény:', error);
+  dom.sceneLoader.classList.add('is-done');
+  dom.webglFallback.classList.remove('hidden');
+  dom.webglFallbackText.textContent =
+    '3D zobrazenie nie je dostupné v tomto prehliadači — všetky zóny a kalkulačka fungujú cez spodné menu.';
+}
+
+// =========================================================================
+// Event listenery
+// =========================================================================
 dom.brandResetLink.addEventListener('click', (event) => {
   event.preventDefault();
   closeDrawer();
-  carScene.resetView();
+  carScene?.resetView();
   dom.togglePartsBtn.classList.remove('is-active');
   dom.togglePartsLabel.textContent = 'Otvoriť časti';
 });
@@ -816,13 +826,13 @@ dom.proceedBookingBtn.addEventListener('click', () => {
 });
 
 dom.togglePartsBtn.addEventListener('click', () => {
-  const opened = carScene.toggleOpenAllParts();
+  const opened = Boolean(carScene?.toggleOpenAllParts());
   dom.togglePartsBtn.classList.toggle('is-active', opened);
   dom.togglePartsLabel.textContent = opened ? 'Zavrieť časti' : 'Otvoriť časti';
 });
 
 dom.resetViewBtn.addEventListener('click', () => {
-  carScene.resetView();
+  carScene?.resetView();
   dom.togglePartsBtn.classList.remove('is-active');
   dom.togglePartsLabel.textContent = 'Otvoriť časti';
   syncDockActiveState();
@@ -884,7 +894,7 @@ dom.catalogSearchInput.addEventListener('input', (event) => {
 // Local GLB testing
 dom.localGlbInput.addEventListener('change', async (event) => {
   const file = event.target.files?.[0];
-  if (!file) return;
+  if (!file || !carScene) return;
   try {
     dom.sceneLoader.classList.remove('is-done');
     await carScene.loadLocalGlbFile(file);
@@ -899,7 +909,7 @@ dom.localGlbInput.addEventListener('change', async (event) => {
 });
 
 dom.restoreProceduralBtn.addEventListener('click', () => {
-  carScene.mountProceduralCar();
+  carScene?.mountProceduralCar();
   closeAllModals();
   showToast('Obnovený vstavaný interaktívny 3D model.');
 });
@@ -921,7 +931,7 @@ document.addEventListener('keydown', (event) => {
   if (isTyping) return;
 
   if (event.key === 'r' || event.key === 'R') {
-    carScene.resetView();
+    carScene?.resetView();
     dom.togglePartsBtn.classList.remove('is-active');
     dom.togglePartsLabel.textContent = 'Otvoriť časti';
   } else if (event.key === 'h' || event.key === 'H') {

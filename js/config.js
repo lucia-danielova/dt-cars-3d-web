@@ -10,7 +10,7 @@
 export const MODEL_CONFIG = {
   customModelUrl: '',
   targetCarLength: 4.5,
-  autoDetectEndpoint: '/api/model-info',
+  autoDetectEndpoint: './api/model-info',
   // Názvy uzlov/meshov v externom .glb modeli pre automatické animácie otvárania
   partNamePatterns: {
     hood: /hood|bonnet|kapota|front_lid/i,

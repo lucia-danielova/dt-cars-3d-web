@@ -101,6 +101,7 @@ export class CarShowroomScene {
     this.frameId = 0;
     this.lastHoverTime = 0;
     this.pointerDownPos = { x: 0, y: 0 };
+    this.activePointerId = null;
 
     this.raycaster = new THREE.Raycaster();
     this.raycastProxies = [];
@@ -125,13 +126,20 @@ export class CarShowroomScene {
       return;
     }
 
-    this.initRendererAndScene();
-    this.initLightingAndShowroom();
-    this.initControls();
-    this.buildRaycastProxies();
-    this.buildHotspotElements();
-    this.bindEvents();
-    this.loadInitialCar();
+    try {
+      this.initRendererAndScene();
+      this.initLightingAndShowroom();
+      this.initControls();
+      this.buildRaycastProxies();
+      this.buildHotspotElements();
+      this.bindEvents();
+      this.loadInitialCar();
+    } catch (error) {
+      console.error('Chyba pri inicializácii 3D scény:', error);
+      this.webglSupported = false;
+      this.buildHotspotElements();
+      this.onFallbackActivated?.('Nepodarilo sa spustiť 3D akceleráciu — zobrazujeme náhradný režim.');
+    }
   }
 
   initRendererAndScene() {
@@ -160,10 +168,14 @@ export class CarShowroomScene {
     this.container.appendChild(this.renderer.domElement);
 
     // Mandatory studio environment map for metallic car paint & alloy reflections
-    const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
-    this.envRenderTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
-    this.scene.environment = this.envRenderTarget.texture;
-    pmremGenerator.dispose();
+    try {
+      const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+      this.envRenderTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
+      this.scene.environment = this.envRenderTarget.texture;
+      pmremGenerator.dispose();
+    } catch (error) {
+      console.warn('PMREM environment fallback:', error);
+    }
   }
 
   initLightingAndShowroom() {
@@ -195,18 +207,25 @@ export class CarShowroomScene {
     rimLight.position.set(-6.0, 4.5, -6.5);
     this.scene.add(rimLight);
 
-    // Studio overhead softboxes (skipped on software WebGL for smooth performance)
+    // Studio overhead softboxes (skipped on software WebGL or unsupported GPUs)
     if (!this.isSoftwareGl) {
-      RectAreaLightUniformsLib.init();
-      const topSoftbox = new THREE.RectAreaLight(0xe2f1ff, 2.8, 5.6, 2.2);
-      topSoftbox.position.set(0, 4.2, 0.2);
-      topSoftbox.lookAt(0, 0.5, 0.2);
-      this.scene.add(topSoftbox);
+      try {
+        RectAreaLightUniformsLib.init();
+        const topSoftbox = new THREE.RectAreaLight(0xe2f1ff, 2.8, 5.6, 2.2);
+        topSoftbox.position.set(0, 4.2, 0.2);
+        topSoftbox.lookAt(0, 0.5, 0.2);
+        this.scene.add(topSoftbox);
 
-      const sideStrip = new THREE.RectAreaLight(0xffe7ba, 1.5, 4.2, 0.7);
-      sideStrip.position.set(4.5, 1.8, 1.2);
-      sideStrip.lookAt(0, 0.8, 0.4);
-      this.scene.add(sideStrip);
+        const sideStrip = new THREE.RectAreaLight(0xffe7ba, 1.5, 4.2, 0.7);
+        sideStrip.position.set(4.5, 1.8, 1.2);
+        sideStrip.lookAt(0, 0.8, 0.4);
+        this.scene.add(sideStrip);
+      } catch (error) {
+        console.warn('RectAreaLight fallback to directional fill:', error);
+        const fillLight = new THREE.DirectionalLight(0xe2f1ff, 0.9);
+        fillLight.position.set(-4, 6, 4);
+        this.scene.add(fillLight);
+      }
     }
 
     // Showroom Floor (offset slightly below y=0 to avoid z-fighting)
@@ -291,14 +310,15 @@ export class CarShowroomScene {
 
   buildRaycastProxies() {
     const proxyDefs = [
-      { zoneId: 'engine', size: [1.35, 0.72, 1.3], pos: [0, 0.74, 1.48] },
-      { zoneId: 'wheels', size: [0.46, 0.82, 0.86], pos: [0.94, 0.42, 1.32] },
-      { zoneId: 'wheels', size: [0.46, 0.82, 0.86], pos: [0.94, 0.42, -1.34] },
-      { zoneId: 'brakes', size: [0.46, 0.82, 0.86], pos: [-0.94, 0.42, 1.32] },
-      { zoneId: 'brakes', size: [0.46, 0.82, 0.86], pos: [-0.94, 0.42, -1.34] },
-      { zoneId: 'cabin', size: [1.78, 0.92, 1.55], pos: [0, 0.96, 0.02] },
-      { zoneId: 'body', size: [1.85, 0.56, 0.52], pos: [0, 0.6, 2.08] },
-      { zoneId: 'exhaust', size: [1.75, 0.52, 0.85], pos: [0, 0.36, -1.96] }
+      { zoneId: 'engine', size: [1.55, 0.78, 1.32], pos: [0, 0.76, 1.48] },
+      { zoneId: 'wheels', size: [0.5, 0.84, 0.88], pos: [0.94, 0.42, 1.32] },
+      { zoneId: 'wheels', size: [0.5, 0.84, 0.88], pos: [0.94, 0.42, -1.34] },
+      { zoneId: 'brakes', size: [0.5, 0.84, 0.88], pos: [-0.94, 0.42, 1.32] },
+      { zoneId: 'brakes', size: [0.5, 0.84, 0.88], pos: [-0.94, 0.42, -1.34] },
+      { zoneId: 'cabin', size: [1.84, 1.05, 1.68], pos: [0, 0.98, 0.02] },
+      { zoneId: 'body', size: [1.9, 0.65, 0.62], pos: [0, 0.62, 2.04] },
+      { zoneId: 'body', size: [1.85, 0.65, 0.78], pos: [0, 0.82, -1.86] },
+      { zoneId: 'exhaust', size: [1.8, 0.52, 0.95], pos: [0, 0.34, -1.94] }
     ];
 
     const invisibleMat = new THREE.MeshBasicMaterial({ visible: false });
@@ -365,8 +385,12 @@ export class CarShowroomScene {
 
     let modelUrl = MODEL_CONFIG.customModelUrl?.trim() || '';
     if (!modelUrl && MODEL_CONFIG.autoDetectEndpoint) {
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 2500);
       try {
-        const response = await fetch(MODEL_CONFIG.autoDetectEndpoint);
+        const response = await fetch(MODEL_CONFIG.autoDetectEndpoint, {
+          signal: controller.signal
+        });
         if (response.ok) {
           const payload = await response.json();
           if (payload && typeof payload.url === 'string' && payload.url.length > 0) {
@@ -374,7 +398,9 @@ export class CarShowroomScene {
           }
         }
       } catch {
-        // Static hosting without API endpoint — proceed directly to procedural model
+        // Static hosting or timeout — proceed directly to procedural model
+      } finally {
+        window.clearTimeout(timeoutId);
       }
     }
 
@@ -388,7 +414,12 @@ export class CarShowroomScene {
     }
 
     this.onLoadProgress?.(68, 'Zostavovanie interaktívneho 3D modelu...');
-    this.mountProceduralCar();
+    try {
+      this.mountProceduralCar();
+    } catch (error) {
+      console.error('Chyba pri načítaní vstavaného 3D modelu:', error);
+      this.onFallbackActivated?.('Nepodarilo sa zobraziť 3D model — zobrazujeme náhradný režim.');
+    }
   }
 
   mountProceduralCar() {
@@ -418,7 +449,11 @@ export class CarShowroomScene {
     this.scene.add(root);
 
     if (!this.isSoftwareGl) {
-      this.renderer.compile(this.scene, this.camera);
+      try {
+        this.renderer.compile(this.scene, this.camera);
+      } catch (error) {
+        console.warn('Shader pre-compile warning:', error);
+      }
     }
 
     this.onLoadProgress?.(100, 'Pripravené');
@@ -542,17 +577,21 @@ export class CarShowroomScene {
       this.gltfActions = [];
     }
     if (this.activeModelGroup) {
+      const geometries = new Set();
+      const materials = new Set();
       this.scene.remove(this.activeModelGroup);
       this.activeModelGroup.traverse((child) => {
         if (child.isMesh) {
-          child.geometry?.dispose();
+          if (child.geometry) geometries.add(child.geometry);
           if (Array.isArray(child.material)) {
-            child.material.forEach((m) => m.dispose());
-          } else {
-            child.material?.dispose();
+            child.material.forEach((m) => m && materials.add(m));
+          } else if (child.material) {
+            materials.add(child.material);
           }
         }
       });
+      geometries.forEach((g) => g.dispose());
+      materials.forEach((m) => m.dispose());
       this.activeModelGroup = null;
     }
     this.zoneMeshes.clear();
@@ -560,11 +599,47 @@ export class CarShowroomScene {
 
   indexZoneMeshes(root) {
     this.zoneMeshes.clear();
+
+    // Detect materials shared across multiple zones so hovering/selecting one zone
+    // never bleeds into or overwrites the highlight of another zone.
+    const matZones = new Map();
+    const taggedMeshes = [];
+
     root.traverse((child) => {
       if (!child.isMesh || !child.userData.zoneId) return;
-      const list = this.zoneMeshes.get(child.userData.zoneId) || [];
-      list.push(child);
-      this.zoneMeshes.set(child.userData.zoneId, list);
+      taggedMeshes.push(child);
+      const zoneId = child.userData.zoneId;
+      const mat = child.material;
+      if (mat && !Array.isArray(mat)) {
+        if (!matZones.has(mat)) matZones.set(mat, new Set());
+        matZones.get(mat).add(zoneId);
+      }
+    });
+
+    const clonedByZoneAndMat = new Map();
+
+    taggedMeshes.forEach((mesh) => {
+      const zoneId = mesh.userData.zoneId;
+      const mat = mesh.material;
+      if (
+        mat &&
+        !Array.isArray(mat) &&
+        mat !== this.boundParts.headlightMaterial &&
+        mat !== this.boundParts.taillightMaterial &&
+        matZones.get(mat)?.size > 1
+      ) {
+        const key = `${zoneId}:${mat.uuid}`;
+        let zoneMat = clonedByZoneAndMat.get(key);
+        if (!zoneMat) {
+          zoneMat = mat.clone();
+          clonedByZoneAndMat.set(key, zoneMat);
+        }
+        mesh.material = zoneMat;
+      }
+
+      const list = this.zoneMeshes.get(zoneId) || [];
+      list.push(mesh);
+      this.zoneMeshes.set(zoneId, list);
     });
   }
 
@@ -703,16 +778,40 @@ export class CarShowroomScene {
     });
   }
 
+  resolveZoneFromObject(object) {
+    let curr = object;
+    while (curr) {
+      if (curr.userData && curr.userData.zoneId) {
+        return curr.userData.zoneId;
+      }
+      curr = curr.parent;
+    }
+    return null;
+  }
+
   raycastPointer(event) {
     if (!this.renderer || !this.camera) return null;
     const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+
     _mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
     _mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
 
     this.raycaster.setFromCamera(_mouse, this.camera);
-    const hits = this.raycaster.intersectObjects(this.raycastProxies, false);
-    if (hits.length > 0) {
-      return hits[0].object.userData.zoneId || null;
+
+    // 1. Direct raycast against actual 3D car meshes (accurate even when hood/doors are open)
+    if (this.activeModelGroup) {
+      const modelHits = this.raycaster.intersectObject(this.activeModelGroup, true);
+      for (const hit of modelHits) {
+        const zoneId = this.resolveZoneFromObject(hit.object);
+        if (zoneId) return zoneId;
+      }
+    }
+
+    // 2. Fallback proxy hitboxes for external .glb models without named part meshes
+    const proxyHits = this.raycaster.intersectObjects(this.raycastProxies, false);
+    if (proxyHits.length > 0) {
+      return proxyHits[0].object.userData.zoneId || null;
     }
     return null;
   }
@@ -721,6 +820,8 @@ export class CarShowroomScene {
     const dom = this.renderer.domElement;
 
     dom.addEventListener('pointerdown', (event) => {
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      this.activePointerId = event.pointerId;
       this.pointerDownPos.x = event.clientX;
       this.pointerDownPos.y = event.clientY;
     });
@@ -730,7 +831,7 @@ export class CarShowroomScene {
       if (now - this.lastHoverTime < 45) return;
       this.lastHoverTime = now;
 
-      if (event.buttons > 0) {
+      if (event.buttons > 0 || event.pointerType === 'touch') {
         this.setHoveredZone(null);
         return;
       }
@@ -742,13 +843,23 @@ export class CarShowroomScene {
       this.setHoveredZone(null);
     });
 
+    dom.addEventListener('pointercancel', () => {
+      this.activePointerId = null;
+    });
+
     dom.addEventListener('pointerup', (event) => {
+      if (this.activePointerId !== event.pointerId) return;
+      this.activePointerId = null;
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+
       const dx = event.clientX - this.pointerDownPos.x;
       const dy = event.clientY - this.pointerDownPos.y;
-      if (Math.hypot(dx, dy) > 7) return; // Ignore orbit drags
+      const dragThreshold = event.pointerType === 'touch' ? 14 : 10;
+      if (Math.hypot(dx, dy) > dragThreshold) return; // Ignore orbit drags
 
       const hitZone = this.raycastPointer(event);
       if (hitZone) {
+        this.setHoveredZone(null);
         this.focusZone(hitZone);
         this.onZoneSelect?.(hitZone);
       }
@@ -890,10 +1001,17 @@ export class CarShowroomScene {
     this.renderBusy = true;
     this.frameId = window.requestAnimationFrame(() => {
       this.renderDirty = false;
-      const delta = this.clock.getDelta();
-      const keepAnimating = this.stepTransitions(delta);
-      this.renderer.render(this.scene, this.camera);
-      this.updateHotspotPositions();
+      let keepAnimating = false;
+      try {
+        const delta = this.clock.getDelta();
+        keepAnimating = this.stepTransitions(delta);
+        this.renderer.render(this.scene, this.camera);
+        this.updateHotspotPositions();
+      } catch (error) {
+        console.error('Chyba pri vykresľovaní 3D snímky:', error);
+        this.renderBusy = false;
+        return;
+      }
 
       const done = () => {
         this.renderBusy = false;
