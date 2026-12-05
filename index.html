@@ -3,213 +3,470 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>D&T CARS s.r.o. | Autoservis & Pneuservis Bratislava</title>
-  <meta name="description" content="Interaktívny autoservis a pneuservis D&T CARS v Bratislave-Petržalke. Vyberte si službu, opíšte problém a pošlite nezáväzný dopyt." />
-  <meta name="theme-color" content="#09121b" />
+  <title>D&amp;T CARS s.r.o. | Interaktívny 3D Autoservis a Pneuservis Bratislava</title>
+  <meta
+    name="description"
+    content="Interaktívny 3D autoservis a pneuservis D&T CARS v Bratislave-Petržalke. Kliknite na časť vozidla, zistite príčinu problému podľa príznakov, vypočítajte si orientačnú cenu a pošlite nezáväznú objednávku."
+  />
+  <meta property="og:title" content="D&T CARS s.r.o. | Interaktívny 3D Autoservis a Pneuservis" />
+  <meta
+    property="og:description"
+    content="3D diagnostika vozidla pre laikov, orientačná cenová kalkulačka a nezáväzná online objednávka v Bratislave-Petržalke."
+  />
+  <meta name="theme-color" content="#070b12" />
   <meta name="web3forms-access-key" content="" />
-  <link rel="preload" href="assets/car-background.png" as="image" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
   <link rel="stylesheet" href="css/style.css" />
-  <link rel="stylesheet" href="css/hud-overlay.css" />
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/vendor/three/build/three.module.js",
+        "three/addons/": "/vendor/three/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
-  <div id="car-background" aria-hidden="true"></div>
-  <nav class="zone-picker" aria-label="Diagnostické zóny vozidla">
-    <button type="button" class="zone-button" data-zone="engine" aria-pressed="false"><span>01</span> Motor &amp; klíma</button>
-    <button type="button" class="zone-button" data-zone="wheels" aria-pressed="false"><span>02</span> Kolesá &amp; brzdy</button>
-    <button type="button" class="zone-button" data-zone="cabin" aria-pressed="false"><span>03</span> Kabína &amp; ventilácia</button>
-    <button type="button" class="zone-button" data-zone="exhaust" aria-pressed="false"><span>04</span> Zadná náprava &amp; diely</button>
-  </nav>
+  <!-- 3-zónová horná lišta -->
+  <header class="topbar" role="banner">
+    <a href="#" class="brand-wordmark" id="brand-reset-link">D&amp;T CARS</a>
 
-  <!-- Horná navigačná lišta -->
-  <header class="topbar">
-    <div class="brand">
-      <div class="brand-badge">D&T</div>
-      <div>
-        <h1>D&T CARS <span>s.r.o.</span></h1>
-      </div>
-    </div>
-
-    <span class="open-status" id="open-status" aria-live="polite">
-      <span class="open-status-indicator" aria-hidden="true"></span>
-      <span id="open-status-label">OTVORENÉ</span>
-    </span>
-
-    <nav class="top-actions" aria-label="Hlavná navigácia">
-      <button class="btn btn-ghost" data-modal="services-modal">Služby <span id="service-count">(8)</span></button>
-      <button class="btn btn-ghost" data-modal="contact-modal">Kontakt</button>
-      <button class="btn btn-primary" id="open-cart-btn">
-        Servisný zoznam <span id="cart-count" aria-label="Počet vybraných položiek" aria-live="polite" aria-atomic="true">(0)</span>
-      </button>
+    <nav class="topbar-nav" aria-label="Hlavná navigácia">
+      <button type="button" class="nav-link" id="nav-diagnostics">3D Diagnostika</button>
+      <button type="button" class="nav-link" data-open-modal="catalog-modal">Cenník služieb</button>
+      <button type="button" class="nav-link" data-open-modal="model-modal">3D Model (.glb)</button>
+      <button type="button" class="nav-link" data-open-modal="contact-modal">Kontakt</button>
     </nav>
+
+    <div class="topbar-cta">
+      <button type="button" class="btn btn-primary" id="open-calculator-btn">
+        <span>Kalkulačka</span>
+        <span class="cta-sep" aria-hidden="true">·</span>
+        <span class="tabular-num" id="topbar-cart-count">0</span>
+      </button>
+    </div>
   </header>
 
-  <aside class="glass-drawer hidden" id="glass-drawer" role="dialog" aria-modal="false" aria-labelledby="quick-booking-title" aria-hidden="true">
-    <header class="glass-drawer-header">
-      <div class="booking-card-heading">
-        <span class="card-eyebrow">D&T CARS • BRATISLAVA</span>
-        <h2 id="quick-booking-title">Predbežná kalkulačka <span>& rezervácia</span></h2>
+  <!-- Hlavné 3D javisko -->
+  <main class="stage" id="stage" aria-label="Interaktívny 3D konfigurátor vozidla">
+    <div class="canvas-mount" id="canvas-mount" aria-label="3D model automobilu — ťahaním otáčajte, kolieskom približujte"></div>
+
+    <!-- Fallback obrázok pre prípad nepodporovaného WebGL -->
+    <div class="webgl-fallback hidden" id="webgl-fallback" aria-live="polite">
+      <img src="assets/car-background.png" alt="Náhľad vozidla D&T CARS autoservis" />
+      <div class="webgl-fallback-note">
+        <strong>Režim bez 3D akcelerácie</strong>
+        <p id="webgl-fallback-text">Vyberte oblasť vozidla v spodnom menu pre diagnostiku a kalkulačku.</p>
       </div>
-      <button class="close-btn" id="close-glass-drawer" aria-label="Zavrieť panel">✕</button>
+    </div>
+
+    <!-- Vrstva 3D hotspotov -->
+    <div class="hotspots-layer" id="hotspots-layer" aria-label="Interaktívne body vozidla"></div>
+
+    <!-- Plávajúci popisok pri prechode myšou po 3D aute -->
+    <div class="hover-tooltip" id="hover-tooltip" role="tooltip" aria-hidden="true"></div>
+
+    <!-- Minimalistický úvodný titulok v hornom ľavom rohu (neprekrýva stred modelu) -->
+    <section class="hero-caption" id="hero-caption" aria-label="Úvodné pokyny">
+      <p class="hero-kicker">Autoservis a pneuservis · Bratislava-Petržalka</p>
+      <h1 class="hero-title">Kliknite na časť auta a zistite orientačnú cenu opravy</h1>
+      <p class="hero-subtitle">Otáčajte 3D modelom ťahaním alebo vyberte oblasť v spodnej lište.</p>
+    </section>
+
+    <!-- Indikátor načítania 3D modelu -->
+    <div class="scene-loader" id="scene-loader" role="status" aria-live="polite">
+      <div class="scene-loader-card">
+        <p class="scene-loader-title" id="scene-loader-text">Pripravujem 3D dielňu...</p>
+        <div class="scene-loader-track" aria-hidden="true">
+          <div class="scene-loader-bar" id="scene-loader-bar"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Zbaliteľný spodný ovládací dok -->
+    <div class="bottom-dock-wrap" id="bottom-dock-wrap">
+      <button
+        type="button"
+        class="dock-collapse-btn"
+        id="dock-collapse-btn"
+        aria-expanded="true"
+        aria-controls="bottom-dock"
+      >
+        <span id="dock-collapse-label">▾ Skryť lištu</span>
+      </button>
+
+      <nav class="bottom-dock" id="bottom-dock" aria-label="Sekcie 3D diagnostiky vozidla">
+        <div class="dock-zones" id="dock-zones"></div>
+
+        <div class="dock-divider" aria-hidden="true"></div>
+
+        <div class="dock-utilities">
+          <button type="button" class="dock-util-btn" id="toggle-parts-btn" title="Otvoriť alebo zavrieť kapotu a dvere">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path d="M3 15l3-6h12l3 6M5 15v4M19 15v4M7 9l2-4h6l2 4" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span id="toggle-parts-label">Otvoriť časti</span>
+          </button>
+          <button type="button" class="dock-util-btn" id="reset-view-btn" title="Vrátiť predvolený 3D pohľad (kláves R)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>Reset pohľadu</span>
+          </button>
+        </div>
+      </nav>
+    </div>
+  </main>
+
+  <!-- Bočný panel (Desktop) / Spodný vysúvací panel (Mobil): Diagnostika zóny & Kalkulačka -->
+  <aside
+    class="service-drawer hidden"
+    id="service-drawer"
+    role="dialog"
+    aria-modal="false"
+    aria-labelledby="drawer-heading"
+    aria-hidden="true"
+  >
+    <header class="drawer-header">
+      <div class="drawer-mode-tabs" role="tablist" aria-label="Prepínač panelu">
+        <button
+          type="button"
+          role="tab"
+          class="drawer-tab is-active"
+          id="tab-zone-btn"
+          data-drawer-tab="zone"
+          aria-selected="true"
+        >
+          Diagnostika
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="drawer-tab"
+          id="tab-calculator-btn"
+          data-drawer-tab="calculator"
+          aria-selected="false"
+        >
+          <span>Kalkulačka</span>
+          <span class="tab-sep" aria-hidden="true">·</span>
+          <span class="tabular-num" id="drawer-tab-count">0</span>
+        </button>
+      </div>
+      <button type="button" class="icon-close-btn" id="close-drawer-btn" aria-label="Zavrieť bočný panel">✕</button>
     </header>
 
-    <div class="glass-drawer-content">
-      <section class="zone-drawer-section hidden" id="zone-panel" aria-labelledby="zone-title" aria-describedby="zone-badge">
-        <div class="panel-header">
-          <span class="zone-tag" id="zone-badge">Zóna</span>
-        </div>
-        <h3 id="zone-title">Názov zóny</h3>
+    <!-- Pohľad 1: Diagnostika vybranej časti auta -->
+    <div class="drawer-body" id="drawer-zone-view">
+      <div class="zone-header-block">
+        <p class="zone-meta" id="zone-meta-line">Vybraná oblasť vozidla</p>
+        <h2 id="drawer-heading">Vyberte časť vozidla</h2>
+        <p class="zone-subtitle" id="zone-subtitle-text">
+          Kliknite priamo na 3D model alebo zvoľte sekciu v spodnej lište.
+        </p>
+      </div>
 
-        <div class="form-group">
-          <label>Požadované služby v tejto zóne:</label>
-          <div id="zone-services-list" class="checkbox-list"></div>
-        </div>
+      <!-- Prepínač režimu pre laikov / bežné úkony -->
+      <div class="segmented-control" role="tablist" aria-label="Režim výberu problémov">
+        <button
+          type="button"
+          role="tab"
+          class="segment-btn is-active"
+          data-zone-subtab="symptoms"
+          aria-selected="true"
+        >
+          Čo sa deje? (Pre laikov)
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="segment-btn"
+          data-zone-subtab="services"
+          aria-selected="false"
+        >
+          Bežné úkony
+        </button>
+      </div>
 
-        <div class="form-group tire-options hidden" id="tire-options">
-          <label for="tire-season">Sezóna pneumatík:</label>
-          <select id="tire-season">
-            <option value="">Vyberte sezónu</option>
-            <option>Letné</option>
-            <option>Zimné</option>
-            <option>Celoročné</option>
-          </select>
-          <label for="tire-size">Rozmer pneumatík:</label>
-          <select id="tire-size">
-            <option value="">Vyberte rozmer</option>
-            <option>205/55 R16</option>
-            <option>225/45 R17</option>
-            <option>235/55 R18</option>
-            <option value="other">Iný rozmer</option>
-          </select>
-          <input class="hidden" id="tire-size-custom" type="text" placeholder="Zadajte rozmer pneumatík" />
-        </div>
+      <p class="subtab-hint" id="subtab-hint">
+        Neviete, ktorá súčiastka je chybná? Vyberte prejav, ktorý pozorujete počas jazdy.
+      </p>
 
-        <div class="form-group">
-          <label>Časté prejavy (kliknutím pridáte do popisu):</label>
-          <div id="zone-symptoms" class="symptom-chips"></div>
-        </div>
-
-        <div class="form-group">
-          <label for="problem-note">Popis problému / rozmer pneu / ŠPZ:</label>
-          <textarea id="problem-note" rows="3" placeholder="Napr. Klíma slabo chladí, alebo rozmer 205/55 R16..."></textarea>
-        </div>
-
-        <button class="btn btn-primary btn-full" id="add-to-cart-btn">+ Pridať do servisného zoznamu</button>
-        <p class="zone-feedback" id="zone-feedback" role="status" aria-live="polite"></p>
-      </section>
-
-      <section class="quick-booking" aria-label="Predbežná rezervácia">
-        <div class="booking-card-heading">
-          <span class="card-eyebrow">JEDNODUCHO A RÝCHLO</span>
-          <p>Začnite výberom vozidla a služby.</p>
-        </div>
-        <ol class="booking-steps" aria-label="Postup rezervácie">
-          <li class="is-current"><span>1</span> Vozidlo</li>
-          <li><span>2</span> Služba</li>
-          <li><span>3</span> Termín</li>
-        </ol>
-        <label class="quick-field" for="quick-car-make">Značka vozidla
-          <select id="quick-car-make">
-            <option value="">Vyberte značku</option>
-            <option>Škoda</option>
-            <option>Volkswagen</option>
-            <option>Audi</option>
-            <option>BMW</option>
-            <option>Iná značka</option>
-          </select>
-        </label>
-        <label class="quick-field" for="quick-car-model">Model vozidla
-          <input id="quick-car-model" type="text" placeholder="Napr. Octavia, Tiguan..." autocomplete="off" />
-        </label>
-        <label class="quick-field" for="quick-service">Vyberte problém alebo službu
-          <select id="quick-service">
-            <option value="">Vyberte službu</option>
-            <option value="autoservis">Autoservis a diagnostika</option>
-            <option value="plnenie-klimatizacii">Klimatizácia</option>
-            <option value="dezinfekcia-ozonom">Dezinfekcia ozónom</option>
-            <option value="pneuservis">Pneuservis a brzdy</option>
-            <option value="predaj-pneumatik">Pneumatiky a disky</option>
-          </select>
-        </label>
-        <div class="estimate-note">
-          <span>Odhad ceny dielov a práce</span>
-          <strong>Podľa rozsahu servisu</strong>
-        </div>
-        <button class="btn btn-primary btn-full" id="quick-booking-btn">Rezervovať termín <span aria-hidden="true">→</span></button>
-        <p class="booking-footnote">Nezáväzný dopyt • Ozveme sa vám čo najskôr</p>
-      </section>
-
-      <section class="cart-content" id="cart-content" aria-labelledby="cart-title">
-        <div class="cart-list-header">
-          <h3 id="cart-title">Servisný zoznam <span class="drawer-count" id="drawer-count" aria-live="polite" aria-atomic="true">0</span></h3>
-          <button type="button" class="text-button" id="clear-cart-btn">Vyprázdniť</button>
-        </div>
-        <div id="cart-items-container"></div>
-
-        <form id="booking-form" class="booking-form">
-          <h3>Kontaktné údaje a termín</h3>
-          <div class="form-row">
-            <input type="text" id="cust-name" name="name" placeholder="Meno a priezvisko *" autocomplete="name" required />
-            <input type="tel" id="cust-phone" name="phone" placeholder="Telefónne číslo *" autocomplete="tel" required />
-          </div>
-          <div class="form-row">
-            <input type="email" id="cust-email" name="email" placeholder="Váš e-mail" autocomplete="email" />
-            <input type="text" id="cust-car" name="vehicle" placeholder="Značka a model vozidla" />
-          </div>
-          <div class="form-row">
-            <input type="text" id="cust-plate" name="license_plate" placeholder="ŠPZ" />
-            <div class="form-row form-row-compact">
-              <input type="date" id="cust-date" aria-label="Preferovaný dátum návštevy" />
-              <input type="time" id="cust-time" aria-label="Preferovaný čas návštevy" />
-            </div>
-          </div>
-          <div class="drawer-actions">
-            <button type="button" class="btn btn-secondary btn-full" id="copy-order-btn">Kopírovať rekapituláciu</button>
-            <button type="submit" class="btn btn-primary btn-full">Odoslať objednávku</button>
-          </div>
-          <p class="form-hint">Objednávka sa odošle online; pri výpadku môžete pokračovať e-mailom alebo ju skopírovať.</p>
-        </form>
-      </section>
+      <div class="items-stack" id="zone-items-list"></div>
     </div>
+
+    <!-- Pohľad 2: Interaktívna cenová kalkulačka -->
+    <div class="drawer-body hidden" id="drawer-calculator-view">
+      <div class="calc-section">
+        <div class="calc-label-row">
+          <span class="calc-section-title">Typ vozidla</span>
+          <span class="calc-rate-hint" id="vehicle-rate-hint">Štandardná sadzba</span>
+        </div>
+        <div class="segmented-control" role="radiogroup" aria-label="Typ vozidla">
+          <button
+            type="button"
+            class="segment-btn is-active"
+            data-vehicle-type="car"
+            aria-pressed="true"
+          >
+            Osobný automobil
+          </button>
+          <button
+            type="button"
+            class="segment-btn"
+            data-vehicle-type="suv"
+            aria-pressed="false"
+          >
+            SUV / Dodávka (+25 %)
+          </button>
+        </div>
+      </div>
+
+      <div class="calc-section">
+        <div class="calc-label-row">
+          <span class="calc-section-title">Vybrané úkony a príznaky</span>
+          <button type="button" class="text-action-btn" id="clear-calculator-btn">Vymazať všetko</button>
+        </div>
+        <div class="calc-items-list" id="calculator-items-list"></div>
+      </div>
+
+      <div class="calc-summary-box" id="calc-summary-box">
+        <div class="summary-row">
+          <span class="summary-label">Orientačné cenové rozpätie</span>
+          <strong class="summary-price tabular-num" id="calc-total-price">0 €</strong>
+        </div>
+        <div class="summary-row">
+          <span class="summary-label">Odhadovaný čas v servise</span>
+          <span class="summary-time tabular-num" id="calc-total-time">0 min</span>
+        </div>
+        <p class="estimate-disclaimer">
+          Uvedená cena a trvanie sú nezáväzným orientačným odhadom. Presnú cenovú ponuku vám potvrdíme po obhliadke vozidla v servise.
+        </p>
+        <button type="button" class="btn btn-primary btn-full" id="proceed-booking-btn">
+          Prejsť na nezáväznú objednávku →
+        </button>
+      </div>
+    </div>
+
+    <!-- Spodná mini lišta kalkulačky pri prezeraní zóny -->
+    <footer class="drawer-mini-footer hidden" id="drawer-mini-footer">
+      <div class="mini-footer-stats">
+        <span class="mini-footer-label" id="mini-footer-count">0 položiek</span>
+        <strong class="mini-footer-price tabular-num" id="mini-footer-price">0 €</strong>
+      </div>
+      <button type="button" class="btn btn-primary" id="mini-open-calc-btn">
+        Kalkulačka →
+      </button>
+    </footer>
   </aside>
 
-  <!-- Spodná lišta s rýchlym kontaktom -->
-  <footer class="bottom-bar">
-    <a href="https://maps.google.com/?q=Ko%C4%8D%C3%A1nkova+7,+851+04+Bratislava" target="_blank" rel="noopener">Kočánková 7, Bratislava - Petržalka</a>
-    <a href="tel:0905228241">0905 228 241</a>
-    <a href="mailto:dtcars@dtcars.sk">dtcars@dtcars.sk</a>
-  </footer>
-
-  <!-- Modálne okno: Všetky služby -->
-  <div class="modal-backdrop hidden" id="services-modal">
-    <div class="modal-box">
+  <!-- Modálne okno: Nezáväzná objednávka a potvrdenie -->
+  <div class="modal-backdrop hidden" id="booking-modal" role="dialog" aria-modal="true" aria-labelledby="booking-modal-title">
+    <div class="modal-panel modal-lg">
       <div class="modal-header">
-        <h2>Kompletná ponuka služieb — D&T CARS s.r.o.</h2>
-        <button class="close-btn" data-close-modal>✕</button>
+        <div>
+          <p class="modal-kicker">D&amp;T CARS s.r.o. · Bratislava-Petržalka</p>
+          <h2 id="booking-modal-title">Nezáväzná objednávka servisu</h2>
+        </div>
+        <button type="button" class="icon-close-btn" data-close-modal aria-label="Zavrieť objednávku">✕</button>
       </div>
-      <div id="all-services-grid" class="services-grid"></div>
+
+      <!-- Formulár objednávky -->
+      <form id="booking-form" class="booking-form" novalidate>
+        <div class="booking-inherited-summary" id="booking-inherited-summary"></div>
+
+        <div class="form-grid">
+          <label class="field">
+            <span>Meno a priezvisko *</span>
+            <input type="text" id="book-name" name="name" placeholder="Napr. Martin Kováč" autocomplete="name" required />
+          </label>
+          <label class="field">
+            <span>Telefónne číslo *</span>
+            <input type="tel" id="book-phone" name="phone" placeholder="Napr. 0905 123 456" autocomplete="tel" required />
+          </label>
+        </div>
+
+        <div class="form-grid">
+          <label class="field">
+            <span>E-mail *</span>
+            <input type="email" id="book-email" name="email" placeholder="vas@email.sk" autocomplete="email" required />
+          </label>
+          <label class="field">
+            <span>Značka, model a rok výroby *</span>
+            <input type="text" id="book-vehicle" name="vehicle" placeholder="Napr. Škoda Octavia III, 2019" required />
+          </label>
+        </div>
+
+        <div class="form-grid">
+          <label class="field">
+            <span>EČV alebo VIN (voliteľné — pre presnejšie nacenenie dielov)</span>
+            <input type="text" id="book-vin" name="vin" placeholder="Napr. BA123XY alebo WVWZZZ..." />
+          </label>
+          <div class="form-grid form-grid-nested">
+            <label class="field">
+              <span>Preferovaný dátum</span>
+              <input type="date" id="book-date" name="date" />
+            </label>
+            <label class="field">
+              <span>Preferovaný čas</span>
+              <select id="book-slot" name="slot">
+                <option value="Ráno (8:00 – 12:00)">Ráno (8:00 – 12:00)</option>
+                <option value="Popoludní (12:00 – 17:00)">Popoludní (12:00 – 17:00)</option>
+                <option value="Kedykoľvek počas dňa">Kedykoľvek</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <label class="field">
+          <span>Doplňujúca poznámka zákazníka (vlastnými slovami)</span>
+          <textarea
+            id="book-note"
+            name="note"
+            rows="3"
+            placeholder="Opíšte bližšie problém, kedy sa prejavuje, prípadne rozmer pneumatík..."
+          ></textarea>
+        </label>
+
+        <p class="form-error hidden" id="booking-form-error" role="alert"></p>
+
+        <div class="modal-footer-actions">
+          <button type="button" class="btn btn-secondary" data-close-modal>Späť ku kalkulačke</button>
+          <button type="submit" class="btn btn-primary" id="submit-booking-btn">Odoslať nezáväznú objednávku</button>
+        </div>
+      </form>
+
+      <!-- Súhrn po úspešnom odoslaní -->
+      <div class="booking-confirmation hidden" id="booking-confirmation" aria-live="polite">
+        <div class="confirmation-banner">
+          <p class="confirmation-ref">Referenčné číslo dopytu: <strong class="tabular-num" id="confirm-ref-code">DT-2026-0000</strong></p>
+          <h3>Ďakujeme, vaša nezáväzná požiadavka je pripravená</h3>
+          <p>Náš prijímací technik si ju prezrie a ozve sa vám na uvedený telefón s potvrdením termínu a presnej ceny.</p>
+        </div>
+
+        <div class="confirmation-details" id="confirmation-details"></div>
+
+        <div class="modal-footer-actions">
+          <button type="button" class="btn btn-secondary" id="confirm-copy-btn">Kopírovať súhrn</button>
+          <button type="button" class="btn btn-secondary" id="confirm-mailto-btn">Odoslať kópiu e-mailom</button>
+          <button type="button" class="btn btn-primary" id="confirm-done-btn">Hotovo</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modálne okno: Kompletný cenník služieb -->
+  <div class="modal-backdrop hidden" id="catalog-modal" role="dialog" aria-modal="true" aria-labelledby="catalog-modal-title">
+    <div class="modal-panel modal-xl">
+      <div class="modal-header">
+        <div>
+          <p class="modal-kicker">Prehľad všetkých prác a orientačných cien</p>
+          <h2 id="catalog-modal-title">Katalóg služieb D&amp;T CARS s.r.o.</h2>
+        </div>
+        <button type="button" class="icon-close-btn" data-close-modal aria-label="Zavrieť cenník">✕</button>
+      </div>
+
+      <div class="catalog-toolbar">
+        <input
+          type="search"
+          id="catalog-search-input"
+          class="catalog-search"
+          placeholder="Hľadať úkon alebo príznak (napr. brzdy, klíma, olej, STK)..."
+          aria-label="Hľadať v katalógu služieb"
+        />
+      </div>
+
+      <div class="catalog-grid" id="catalog-grid"></div>
+    </div>
+  </div>
+
+  <!-- Modálne okno: Prepojenie vlastného .glb / .gltf modelu -->
+  <div class="modal-backdrop hidden" id="model-modal" role="dialog" aria-modal="true" aria-labelledby="model-modal-title">
+    <div class="modal-panel modal-md">
+      <div class="modal-header">
+        <div>
+          <p class="modal-kicker">Three.js / GLTFLoader integrácia</p>
+          <h2 id="model-modal-title">Prepojenie vlastného 3D modelu (.glb)</h2>
+        </div>
+        <button type="button" class="icon-close-btn" data-close-modal aria-label="Zavrieť návod">✕</button>
+      </div>
+
+      <div class="model-guide-content">
+        <p>
+          Aplikácia automaticky podporuje akýkoľvek 3D model vozidla vo formáte <strong>.glb</strong> alebo <strong>.gltf</strong>. Ak model chýba, plynulo zobrazí vstavaný interaktívny 3D model s otváracou kapotou a dverami.
+        </p>
+
+        <ol class="model-steps">
+          <li>Vložte váš súbor (napr. <code>car.glb</code>) do priečinka <code>assets/</code> v repozitári — server ho automaticky rozpozná.</li>
+          <li>Pre statický hosting bez Node.js nastavte cestu v <code>js/config.js</code> v poli <code>customModelUrl</code>.</li>
+          <li>Pomenujte pohyblivé časti v Blenderi napr. <code>hood</code> / <code>kapota</code> a <code>door_left</code> / <code>dvere_lave</code> pre automatickú animáciu otvárania.</li>
+        </ol>
+
+        <div class="model-upload-box">
+          <p class="model-upload-title">Otestovať lokálny .glb súbor ihneď v prehliadači</p>
+          <div class="model-upload-actions">
+            <label class="btn btn-primary" for="local-glb-input">Nahrať .glb súbor</label>
+            <input type="file" id="local-glb-input" accept=".glb,.gltf" class="sr-only" />
+            <button type="button" class="btn btn-secondary" id="restore-procedural-btn">Obnoviť vstavaný model</button>
+          </div>
+          <p class="model-status-text" id="active-model-status">Aktívny model: Vstavaný 3D sportback (otváracia kapota a dvere)</p>
+        </div>
+      </div>
     </div>
   </div>
 
   <!-- Modálne okno: Kontakt -->
-  <div class="modal-backdrop hidden" id="contact-modal">
-    <div class="modal-box modal-sm">
+  <div class="modal-backdrop hidden" id="contact-modal" role="dialog" aria-modal="true" aria-labelledby="contact-modal-title">
+    <div class="modal-panel modal-sm">
       <div class="modal-header">
-        <h2>Kontakt — D&T CARS s.r.o.</h2>
-        <button class="close-btn" data-close-modal>✕</button>
+        <div>
+          <p class="modal-kicker">Autoservis &amp; Pneuservis</p>
+          <h2 id="contact-modal-title">D&amp;T CARS s.r.o.</h2>
+        </div>
+        <button type="button" class="icon-close-btn" data-close-modal aria-label="Zavrieť kontakt">✕</button>
       </div>
-      <div class="contact-details">
-        <p><strong>Prevádzka:</strong> Kočánková 7, 851 04 Bratislava - Petržalka</p>
-        <p><strong>Mobil 1:</strong> <a href="tel:0905228241">0905 228 241</a></p>
-        <p><strong>Mobil 2:</strong> <a href="tel:0908745865">0908 745 865</a></p>
-        <p><strong>Pevná linka:</strong> <a href="tel:0262316259">02 62316259</a></p>
-        <p><strong>E-mail:</strong> <a href="mailto:dtcars@dtcars.sk">dtcars@dtcars.sk</a></p>
-        <a href="https://maps.google.com/?q=Kočánková+7,+851+04+Bratislava" target="_blank" rel="noopener" class="btn btn-primary btn-full map-link">
+      <div class="contact-list">
+        <div class="contact-item">
+          <span class="contact-label">Adresa prevádzky</span>
+          <strong>Kočánková 7, 851 04 Bratislava - Petržalka</strong>
+        </div>
+        <div class="contact-item">
+          <span class="contact-label">Otváracie hodiny</span>
+          <strong>Po – Pi: 8:00 – 17:00</strong>
+        </div>
+        <div class="contact-item">
+          <span class="contact-label">Telefónne čísla</span>
+          <div class="contact-links">
+            <a href="tel:0905228241">0905 228 241</a>
+            <span aria-hidden="true">·</span>
+            <a href="tel:0908745865">0908 745 865</a>
+            <span aria-hidden="true">·</span>
+            <a href="tel:0262316259">02 6231 6259</a>
+          </div>
+        </div>
+        <div class="contact-item">
+          <span class="contact-label">E-mail</span>
+          <a href="mailto:dtcars@dtcars.sk">dtcars@dtcars.sk</a>
+        </div>
+        <a
+          href="https://maps.google.com/?q=Ko%C4%8D%C3%A1nkova+7,+851+04+Bratislava"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn btn-primary btn-full"
+        >
           Otvoriť navigáciu v Google Maps
         </a>
       </div>
     </div>
   </div>
 
+  <!-- Toast oznámenie -->
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script type="module" src="js/main.js"></script>

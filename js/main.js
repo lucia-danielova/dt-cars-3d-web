@@ -1,467 +1,852 @@
-import { COMPANY_INFO, SERVICES, DIAGNOSTIC_ZONES } from './data/services.js';
+import { COMPANY_INFO, CAR_ZONES, getZoneById, getAllItems, getItemById } from './data/services.js';
+import { VEHICLE_TYPES } from './config.js';
+import { CarShowroomScene } from './scene/carScene.js';
 
-const background = document.getElementById('car-background');
-const zonePanel = document.getElementById('zone-panel');
-const zoneFeedback = document.getElementById('zone-feedback');
-const addToCartButton = document.getElementById('add-to-cart-btn');
-const glassDrawer = document.getElementById('glass-drawer');
-const cartContent = document.getElementById('cart-content');
-const tireOptions = document.getElementById('tire-options');
-const tireSeason = document.getElementById('tire-season');
-const tireSize = document.getElementById('tire-size');
-const customTireSize = document.getElementById('tire-size-custom');
-let activeZoneId = null;
-let confirmationTimeout = 0;
-let toastTimeout = 0;
-let drawerCloseTimeout = 0;
-let drawerOpener = null;
-const toastElement = document.getElementById('toast');
-const CART_STORAGE_KEY = 'dtcars_service_list';
-const LEGACY_CART_STORAGE_KEY = 'dtcars-service-cart-v1';
-const WEB3FORMS_ACCESS_KEY =
+const STORAGE_KEY = 'dtcars_3d_calculator_v2';
+const WEB3FORMS_KEY =
   document.querySelector('meta[name="web3forms-access-key"]')?.content.trim() || '';
 
-function updateOpeningStatus() {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Europe/Bratislava',
-    weekday: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23'
-  }).formatToParts(new Date());
-  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
-  const currentMinutes = Number(values.hour) * 60 + Number(values.minute);
-  const isWeekday = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].includes(values.weekday);
-  const isOpen = isWeekday && currentMinutes >= 8 * 60 && currentMinutes < 17 * 60;
-  const status = document.getElementById('open-status');
+// SVG ikony pre spodný dok (jednoduché, čisté čiarové ikony)
+const ZONE_ICONS = {
+  engine: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 10V7h8v3m-4-3V4m-3 0h6M4 11h2l2-2h8l2 2h2v7h-3l-2 2H9l-2-2H4v-7z" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  wheels: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6M3 12h6M15 12h6"/></svg>`,
+  brakes: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/><path d="M18.5 6.5A9.5 9.5 0 0 1 21 12a9.5 9.5 0 0 1-2.5 5.5" stroke-width="2.2" stroke-linecap="round"/></svg>`,
+  cabin: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4" stroke-linecap="round"/></svg>`,
+  body: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 14l2-5h12l2 5v4H4v-4z" stroke-linejoin="round"/><path d="M7 14h2M15 14h2M2 10l2 1M22 10l-2 1" stroke-linecap="round"/></svg>`,
+  exhaust: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 14h7l3-4h8v4h-6l-3 4H3v-4z" stroke-linejoin="round"/></svg>`,
+  maintenance: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2M9 5h6M9 13l2 2 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+};
 
-  document.getElementById('open-status-label').textContent = isOpen ? 'OTVORENÉ' : 'ZATVORENÉ';
-  status.classList.toggle('is-open', isOpen);
-  status.classList.toggle('is-closed', !isOpen);
-}
+// Aplikačný stav
+const state = {
+  activeZoneId: 'engine',
+  drawerOpen: false,
+  drawerTab: 'zone', // 'zone' | 'calculator'
+  zoneSubtab: 'symptoms', // 'symptoms' | 'services'
+  vehicleType: 'car', // 'car' | 'suv'
+  selectedIds: [],
+  lastOrderText: '',
+  lastOrderSubject: ''
+};
 
-updateOpeningStatus();
-window.setInterval(updateOpeningStatus, 60_000);
-document.getElementById('service-count').textContent = `(${SERVICES.length})`;
+// DOM referencie
+const dom = {
+  canvasMount: document.getElementById('canvas-mount'),
+  hotspotsLayer: document.getElementById('hotspots-layer'),
+  hoverTooltip: document.getElementById('hover-tooltip'),
+  sceneLoader: document.getElementById('scene-loader'),
+  sceneLoaderBar: document.getElementById('scene-loader-bar'),
+  sceneLoaderText: document.getElementById('scene-loader-text'),
+  webglFallback: document.getElementById('webgl-fallback'),
+  webglFallbackText: document.getElementById('webgl-fallback-text'),
 
-function showToast(message, tone = 'success') {
-  window.clearTimeout(toastTimeout);
-  toastElement.textContent = message;
-  toastElement.dataset.tone = tone;
-  toastElement.classList.add('is-visible');
-  toastTimeout = window.setTimeout(() => {
-    toastElement.classList.remove('is-visible');
+  topbarCartCount: document.getElementById('topbar-cart-count'),
+  openCalculatorBtn: document.getElementById('open-calculator-btn'),
+  brandResetLink: document.getElementById('brand-reset-link'),
+  navDiagnostics: document.getElementById('nav-diagnostics'),
+
+  bottomDockWrap: document.getElementById('bottom-dock-wrap'),
+  dockCollapseBtn: document.getElementById('dock-collapse-btn'),
+  dockCollapseLabel: document.getElementById('dock-collapse-label'),
+  dockZones: document.getElementById('dock-zones'),
+  togglePartsBtn: document.getElementById('toggle-parts-btn'),
+  togglePartsLabel: document.getElementById('toggle-parts-label'),
+  resetViewBtn: document.getElementById('reset-view-btn'),
+
+  drawer: document.getElementById('service-drawer'),
+  closeDrawerBtn: document.getElementById('close-drawer-btn'),
+  tabZoneBtn: document.getElementById('tab-zone-btn'),
+  tabCalcBtn: document.getElementById('tab-calculator-btn'),
+  drawerTabCount: document.getElementById('drawer-tab-count'),
+  drawerZoneView: document.getElementById('drawer-zone-view'),
+  drawerCalcView: document.getElementById('drawer-calculator-view'),
+  zoneMetaLine: document.getElementById('zone-meta-line'),
+  drawerHeading: document.getElementById('drawer-heading'),
+  zoneSubtitleText: document.getElementById('zone-subtitle-text'),
+  subtabHint: document.getElementById('subtab-hint'),
+  zoneItemsList: document.getElementById('zone-items-list'),
+
+  drawerMiniFooter: document.getElementById('drawer-mini-footer'),
+  miniFooterCount: document.getElementById('mini-footer-count'),
+  miniFooterPrice: document.getElementById('mini-footer-price'),
+  miniOpenCalcBtn: document.getElementById('mini-open-calc-btn'),
+
+  vehicleRateHint: document.getElementById('vehicle-rate-hint'),
+  calcItemsList: document.getElementById('calculator-items-list'),
+  clearCalculatorBtn: document.getElementById('clear-calculator-btn'),
+  calcTotalPrice: document.getElementById('calc-total-price'),
+  calcTotalTime: document.getElementById('calc-total-time'),
+  proceedBookingBtn: document.getElementById('proceed-booking-btn'),
+
+  bookingModal: document.getElementById('booking-modal'),
+  bookingForm: document.getElementById('booking-form'),
+  bookingInheritedSummary: document.getElementById('booking-inherited-summary'),
+  bookingFormError: document.getElementById('booking-form-error'),
+  bookingConfirmation: document.getElementById('booking-confirmation'),
+  confirmRefCode: document.getElementById('confirm-ref-code'),
+  confirmationDetails: document.getElementById('confirmation-details'),
+  confirmCopyBtn: document.getElementById('confirm-copy-btn'),
+  confirmMailtoBtn: document.getElementById('confirm-mailto-btn'),
+  confirmDoneBtn: document.getElementById('confirm-done-btn'),
+
+  catalogSearchInput: document.getElementById('catalog-search-input'),
+  catalogGrid: document.getElementById('catalog-grid'),
+
+  localGlbInput: document.getElementById('local-glb-input'),
+  restoreProceduralBtn: document.getElementById('restore-procedural-btn'),
+  activeModelStatus: document.getElementById('active-model-status'),
+
+  toast: document.getElementById('toast')
+};
+
+let toastTimer = 0;
+let drawerHideTimer = 0;
+
+function showToast(message, tone = 'info') {
+  window.clearTimeout(toastTimer);
+  dom.toast.textContent = message;
+  dom.toast.dataset.tone = tone;
+  dom.toast.classList.add('is-visible');
+  toastTimer = window.setTimeout(() => {
+    dom.toast.classList.remove('is-visible');
   }, 3000);
 }
 
-function createCartId() {
-  if (window.crypto && typeof window.crypto.randomUUID === 'function') {
-    return window.crypto.randomUUID();
-  }
-  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+// =========================================================================
+// Cenové a časové výpočty (s automatickou sadzbou pre Osobný / SUV)
+// =========================================================================
+function getScaledPrice(item) {
+  const multiplier = item.scaleWithSuv ? VEHICLE_TYPES[state.vehicleType].multiplier : 1.0;
+  return {
+    min: Math.round((item.priceMin * multiplier) / 5) * 5,
+    max: Math.round((item.priceMax * multiplier) / 5) * 5
+  };
 }
 
-function loadCart() {
+function formatDurationRange(minMinutes, maxMinutes) {
+  if (minMinutes === 0 && maxMinutes === 0) return '0 min';
+
+  const fmt = (mins) => {
+    if (mins < 60) return `${mins} min`;
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return m === 0 ? `${h} hod` : `${h} hod ${m} min`;
+  };
+
+  if (minMinutes === maxMinutes) return fmt(minMinutes);
+  return `${fmt(minMinutes)} – ${fmt(maxMinutes)}`;
+}
+
+function calculateTotals() {
+  let priceMin = 0;
+  let priceMax = 0;
+  let timeMin = 0;
+  let timeMax = 0;
+  const items = [];
+
+  for (const id of state.selectedIds) {
+    const item = getItemById(id);
+    if (!item) continue;
+    const scaled = getScaledPrice(item);
+    priceMin += scaled.min;
+    priceMax += scaled.max;
+    timeMin += item.timeMin;
+    timeMax += item.timeMax;
+    items.push({ ...item, scaledMin: scaled.min, scaledMax: scaled.max });
+  }
+
+  return {
+    items,
+    priceMin,
+    priceMax,
+    timeMin,
+    timeMax,
+    priceLabel: items.length ? `${priceMin} € – ${priceMax} €` : '0 €',
+    timeLabel: formatDurationRange(timeMin, timeMax)
+  };
+}
+
+function formatItemCount(n) {
+  if (n === 1) return '1 položka';
+  if (n >= 2 && n <= 4) return `${n} položky`;
+  return `${n} položiek`;
+}
+
+// =========================================================================
+// Perzistencia v localStorage
+// =========================================================================
+function loadPersistedState() {
   try {
-    const savedItems = JSON.parse(
-      window.localStorage.getItem(CART_STORAGE_KEY) ||
-      window.localStorage.getItem(LEGACY_CART_STORAGE_KEY) ||
-      '[]'
-    );
-    if (!Array.isArray(savedItems)) {
-      showToast('Uložený servisný plán má neplatný formát.', 'error');
-      return [];
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      if (parsed.vehicleType === 'car' || parsed.vehicleType === 'suv') {
+        state.vehicleType = parsed.vehicleType;
+      }
+      if (Array.isArray(parsed.selectedIds)) {
+        state.selectedIds = parsed.selectedIds.filter((id) => Boolean(getItemById(id)));
+      }
     }
-
-    return savedItems.flatMap((item) => {
-      if (!item || typeof item !== 'object') return [];
-      const zone = DIAGNOSTIC_ZONES[item.zoneId];
-      if (!zone || !Array.isArray(item.serviceIds) || typeof item.note !== 'string') return [];
-      const serviceIds = item.serviceIds.filter((serviceId) =>
-        zone.serviceIds.includes(serviceId) && SERVICES.some((service) => service.id === serviceId)
-      );
-      if (serviceIds.length === 0 && !item.note.trim()) return [];
-      return [{
-        id: typeof item.id === 'string' ? item.id : createCartId(),
-        zoneId: zone.id,
-        serviceIds,
-        note: item.note
-      }];
-    });
-  } catch (error) {
-    showToast('Uložený servisný plán sa nepodarilo načítať.', 'error');
-    return [];
+  } catch {
+    // Ignore storage read errors in restricted iframe environments
   }
 }
 
-function saveCart() {
+function persistState() {
   try {
-    window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(serviceCart));
-    return true;
-  } catch (error) {
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        vehicleType: state.vehicleType,
+        selectedIds: state.selectedIds
+      })
+    );
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
+// =========================================================================
+// Spodný dok s ikonami všetkých 7 sekcií
+// =========================================================================
+function renderBottomDockZones() {
+  dom.dockZones.replaceChildren();
+
+  CAR_ZONES.forEach((zone) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'dock-zone-btn';
+    btn.dataset.zone = zone.id;
+    btn.innerHTML = `${ZONE_ICONS[zone.icon] || ''}<span>${zone.shortLabel}</span>`;
+    btn.addEventListener('click', () => {
+      openZone(zone.id);
+    });
+    dom.dockZones.appendChild(btn);
+  });
+}
+
+function syncDockActiveState() {
+  dom.dockZones.querySelectorAll('.dock-zone-btn').forEach((btn) => {
+    const active = state.drawerOpen && state.drawerTab === 'zone' && btn.dataset.zone === state.activeZoneId;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+}
+
+// =========================================================================
+// Bočný panel: Diagnostika zóny + Kalkulačka
+// =========================================================================
+function openDrawer(tab = 'zone') {
+  window.clearTimeout(drawerHideTimer);
+  state.drawerOpen = true;
+  state.drawerTab = tab;
+
+  dom.drawer.classList.remove('hidden');
+  dom.drawer.setAttribute('aria-hidden', 'false');
+  window.requestAnimationFrame(() => {
+    dom.drawer.classList.add('is-open');
+  });
+
+  syncDrawerTabs();
+  syncDockActiveState();
+}
+
+function closeDrawer() {
+  if (!state.drawerOpen) return;
+  state.drawerOpen = false;
+  dom.drawer.classList.remove('is-open');
+  dom.drawer.setAttribute('aria-hidden', 'true');
+  carScene.clearSelection();
+  syncDockActiveState();
+
+  drawerHideTimer = window.setTimeout(() => {
+    if (!state.drawerOpen) dom.drawer.classList.add('hidden');
+  }, 250);
+}
+
+function syncDrawerTabs() {
+  const isZone = state.drawerTab === 'zone';
+  dom.tabZoneBtn.classList.toggle('is-active', isZone);
+  dom.tabZoneBtn.setAttribute('aria-selected', String(isZone));
+  dom.tabCalcBtn.classList.toggle('is-active', !isZone);
+  dom.tabCalcBtn.setAttribute('aria-selected', String(!isZone));
+
+  dom.drawerZoneView.classList.toggle('hidden', !isZone);
+  dom.drawerCalcView.classList.toggle('hidden', isZone);
+  updateMiniFooterVisibility();
+}
+
+function openZone(zoneId) {
+  const zone = getZoneById(zoneId);
+  if (!zone) return;
+
+  state.activeZoneId = zoneId;
+  carScene.focusZone(zoneId);
+  renderZonePanel();
+  openDrawer('zone');
+}
+
+function renderZonePanel() {
+  const zone = getZoneById(state.activeZoneId);
+  if (!zone) return;
+
+  const animLabel =
+    zone.animation === 'hood'
+      ? 'Kapota otvorená · detail motora'
+      : zone.animation === 'doors'
+        ? 'Dvere otvorené · pohľad do interiéru'
+        : 'Detail vybranej zóny';
+
+  dom.zoneMetaLine.textContent = animLabel;
+  dom.drawerHeading.textContent = zone.title;
+  dom.zoneSubtitleText.textContent = zone.subtitle;
+
+  document.querySelectorAll('[data-zone-subtab]').forEach((btn) => {
+    const active = btn.dataset.zoneSubtab === state.zoneSubtab;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+
+  dom.subtabHint.textContent =
+    state.zoneSubtab === 'symptoms'
+      ? 'Neviete, ktorá súčiastka je chybná? Vyberte prejav, ktorý pozorujete pri jazde.'
+      : 'Štandardné servisné a pneuservisné úkony pre túto oblasť vozidla.';
+
+  const list = state.zoneSubtab === 'symptoms' ? zone.symptoms : zone.services;
+  dom.zoneItemsList.replaceChildren();
+
+  list.forEach((item) => {
+    const isSelected = state.selectedIds.includes(item.id);
+    const scaled = getScaledPrice(item);
+
+    const card = document.createElement('article');
+    card.className = `diag-card${isSelected ? ' is-selected' : ''}`;
+
+    const title = document.createElement('h3');
+    title.className = 'diag-card-title';
+    title.textContent = item.title;
+
+    const desc = document.createElement('p');
+    desc.className = 'diag-card-desc';
+    desc.textContent = item.description;
+
+    const footer = document.createElement('div');
+    footer.className = 'diag-card-footer';
+
+    const meta = document.createElement('div');
+    meta.className = 'diag-card-meta';
+    meta.innerHTML = `<span class="diag-price tabular-num">od ${scaled.min} €</span><span aria-hidden="true">·</span><span class="tabular-num">${formatDurationRange(item.timeMin, item.timeMax)}</span>`;
+
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = `diag-toggle-btn${isSelected ? ' is-selected' : ''}`;
+    toggleBtn.textContent = isSelected ? '✓ Vybrané' : '+ Pridať';
+    toggleBtn.addEventListener('click', () => {
+      toggleItemSelection(item.id);
+    });
+
+    footer.append(meta, toggleBtn);
+    card.append(title, desc, footer);
+    dom.zoneItemsList.appendChild(card);
+  });
+}
+
+function toggleItemSelection(itemId) {
+  const index = state.selectedIds.indexOf(itemId);
+  const item = getItemById(itemId);
+  if (!item) return;
+
+  if (index >= 0) {
+    state.selectedIds.splice(index, 1);
+    showToast(`Odobrané: ${item.title}`);
+  } else {
+    state.selectedIds.push(itemId);
+    showToast(`Pridané do kalkulačky: ${item.title}`);
+  }
+
+  persistState();
+  syncAllCalculatorViews();
+}
+
+function updateMiniFooterVisibility() {
+  const show = state.drawerTab === 'zone' && state.selectedIds.length > 0;
+  dom.drawerMiniFooter.classList.toggle('hidden', !show);
+}
+
+function renderCalculatorPanel() {
+  const totals = calculateTotals();
+  const vehicle = VEHICLE_TYPES[state.vehicleType];
+
+  dom.topbarCartCount.textContent = String(totals.items.length);
+  dom.drawerTabCount.textContent = String(totals.items.length);
+  dom.miniFooterCount.textContent = formatItemCount(totals.items.length);
+  dom.miniFooterPrice.textContent = totals.priceLabel;
+  dom.vehicleRateHint.textContent = vehicle.shortLabel;
+
+  document.querySelectorAll('[data-vehicle-type]').forEach((btn) => {
+    const active = btn.dataset.vehicleType === state.vehicleType;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+
+  dom.clearCalculatorBtn.disabled = totals.items.length === 0;
+  dom.calcItemsList.replaceChildren();
+
+  if (totals.items.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'calc-empty';
+    empty.textContent =
+      'Zatiaľ ste nevybrali žiadny úkon ani príznak. Kliknite na 3D model auta a pridajte položky do odhadu.';
+    dom.calcItemsList.appendChild(empty);
+  } else {
+    totals.items.forEach((item) => {
+      const row = document.createElement('article');
+      row.className = 'calc-item';
+
+      const info = document.createElement('div');
+      info.className = 'calc-item-info';
+
+      const meta = document.createElement('span');
+      meta.className = 'calc-item-meta';
+      meta.textContent = `${item.zoneTitle} · ${item.type === 'symptom' ? 'Príznak' : 'Servisný úkon'}`;
+
+      const title = document.createElement('p');
+      title.className = 'calc-item-title';
+      title.textContent = item.title;
+
+      const numbers = document.createElement('span');
+      numbers.className = 'calc-item-numbers tabular-num';
+      numbers.textContent = `${item.scaledMin} € – ${item.scaledMax} € · ${formatDurationRange(item.timeMin, item.timeMax)}`;
+
+      info.append(meta, title, numbers);
+
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'calc-remove-btn';
+      removeBtn.setAttribute('aria-label', `Odstrániť ${item.title}`);
+      removeBtn.textContent = '✕';
+      removeBtn.addEventListener('click', () => {
+        toggleItemSelection(item.id);
+      });
+
+      row.append(info, removeBtn);
+      dom.calcItemsList.appendChild(row);
+    });
+  }
+
+  dom.calcTotalPrice.textContent = totals.priceLabel;
+  dom.calcTotalTime.textContent = totals.timeLabel;
+  updateMiniFooterVisibility();
+}
+
+function syncAllCalculatorViews() {
+  renderZonePanel();
+  renderCalculatorPanel();
+  renderCatalogGrid(dom.catalogSearchInput.value);
+}
+
+// =========================================================================
+// Modálne okná (Objednávka, Katalóg, 3D Model, Kontakt)
+// =========================================================================
+function openModal(modalId) {
+  const modal = document.getElementById(modalId);
+  if (!modal) return;
+  modal.classList.remove('hidden');
+}
+
+function closeAllModals() {
+  document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach((modal) => {
+    modal.classList.add('hidden');
+  });
+}
+
+function openBookingModal() {
+  const totals = calculateTotals();
+  const vehicle = VEHICLE_TYPES[state.vehicleType];
+
+  dom.bookingForm.classList.remove('hidden');
+  dom.bookingConfirmation.classList.add('hidden');
+  dom.bookingFormError.classList.add('hidden');
+
+  // Nastav dnešný dátum ako minimum pre výber termínu
+  const dateInput = document.getElementById('book-date');
+  const todayIso = new Date().toISOString().split('T')[0];
+  dateInput.min = todayIso;
+
+  dom.bookingInheritedSummary.replaceChildren();
+
+  const topRow = document.createElement('div');
+  topRow.className = 'inherited-top';
+  topRow.innerHTML = `<span>Typ vozidla: <strong>${vehicle.label}</strong></span><strong class="tabular-num">${totals.items.length ? `${totals.priceLabel} · ${totals.timeLabel}` : 'Všeobecná obhliadka / dopyt'}</strong>`;
+
+  const listEl = document.createElement('p');
+  listEl.className = 'inherited-list';
+  if (totals.items.length > 0) {
+    const groupedZones = [...new Set(totals.items.map((item) => item.zoneTitle))];
+    listEl.textContent = `Vybrané oblasti (${groupedZones.join(', ')}): ${totals.items.map((i) => i.title).join('; ')}.`;
+  } else {
+    listEl.textContent =
+      'Nevybrali ste žiadne konkrétne položky z 3D modelu — opíšte prosím problém vlastnými slovami v poznámke nižšie.';
+  }
+
+  dom.bookingInheritedSummary.append(topRow, listEl);
+  openModal('booking-modal');
+}
+
+function createOrderReference() {
+  const year = new Date().getFullYear();
+  const code = String(Math.floor(1000 + Math.random() * 9000));
+  return `DT-${year}-${code}`;
+}
+
+function buildOrderPlainText(formValues, totals, refCode) {
+  const vehicle = VEHICLE_TYPES[state.vehicleType];
+  const itemLines = totals.items.length
+    ? totals.items.map(
+        (item) =>
+          `  - [${item.zoneTitle}] ${item.title} (${item.scaledMin} € – ${item.scaledMax} €)`
+      )
+    : ['  - Všeobecná diagnostika / konzultácia bez vybraných položiek'];
+
+  return [
+    `NEZÁVÄZNÁ OBJEDNÁVKA SERVISU — ${COMPANY_INFO.name}`,
+    `Referenčné číslo: ${refCode}`,
+    ``,
+    `ZÁKAZNÍK`,
+    `Meno a priezvisko: ${formValues.name}`,
+    `Telefón: ${formValues.phone}`,
+    `E-mail: ${formValues.email}`,
+    ``,
+    `VOZIDLO A TERMÍN`,
+    `Typ vozidla: ${vehicle.label}`,
+    `Značka, model a rok: ${formValues.vehicle}`,
+    `EČV / VIN: ${formValues.vin || 'Neuvedené'}`,
+    `Preferovaný termín: ${formValues.date || 'Podľa dohody'} (${formValues.slot})`,
+    ``,
+    `VYBRANÉ ÚKONY A PRÍZNAKY Z 3D MODELU`,
+    ...itemLines,
+    ``,
+    `ORIENTAČNÝ ODHAD`,
+    `Cena: ${totals.items.length ? totals.priceLabel : 'Podľa obhliadky'}`,
+    `Odhadovaný čas: ${totals.items.length ? totals.timeLabel : 'Podľa obhliadky'}`,
+    `Poznámka zákazníka: ${formValues.note || 'Bez doplňujúcej poznámky'}`,
+    ``,
+    `Prevádzka: ${COMPANY_INFO.address} | Tel.: ${COMPANY_INFO.phones[0]}`
+  ].join('\n');
+}
+
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+    const field = document.createElement('textarea');
+    field.value = text;
+    field.setAttribute('readonly', '');
+    field.style.position = 'fixed';
+    field.style.opacity = '0';
+    document.body.appendChild(field);
+    field.select();
+    const ok = document.execCommand('copy');
+    field.remove();
+    return ok;
+  } catch {
     return false;
   }
 }
 
-const serviceCart = loadCart();
-try {
-  if (
-    window.localStorage.getItem(CART_STORAGE_KEY) === null &&
-    window.localStorage.getItem(LEGACY_CART_STORAGE_KEY) !== null
-  ) {
-    if (saveCart()) window.localStorage.removeItem(LEGACY_CART_STORAGE_KEY);
-    else showToast('Zoznam sa nepodarilo previesť do nového úložiska.', 'error');
-  }
-} catch (error) {
-  showToast('Servisný zoznam sa nepodarilo uložiť v tomto prehliadači.', 'error');
-}
+async function handleBookingSubmit(event) {
+  event.preventDefault();
 
-function selectZone(zoneId) {
-  const zone = DIAGNOSTIC_ZONES[zoneId];
-  if (!zone) return;
+  const values = {
+    name: document.getElementById('book-name').value.trim(),
+    phone: document.getElementById('book-phone').value.trim(),
+    email: document.getElementById('book-email').value.trim(),
+    vehicle: document.getElementById('book-vehicle').value.trim(),
+    vin: document.getElementById('book-vin').value.trim(),
+    date: document.getElementById('book-date').value,
+    slot: document.getElementById('book-slot').value,
+    note: document.getElementById('book-note').value.trim()
+  };
 
-  activeZoneId = zoneId;
-  window.clearTimeout(confirmationTimeout);
-  tireOptions.classList.toggle('hidden', zoneId !== 'wheels');
-  if (zoneId !== 'wheels') {
-    tireSeason.value = '';
-    tireSize.value = '';
-    customTireSize.value = '';
-    customTireSize.classList.add('hidden');
-  }
-  document.querySelectorAll('.zone-button').forEach((pin) => {
-    const isActive = pin.dataset.zone === zoneId;
-    pin.classList.toggle('is-active', isActive);
-    pin.setAttribute('aria-pressed', String(isActive));
-  });
-  document.getElementById('zone-badge').textContent = zone.badge;
-  document.getElementById('zone-title').textContent = zone.label;
-  document.getElementById('problem-note').value = '';
-  zoneFeedback.textContent = '';
-  zoneFeedback.classList.remove('is-error');
-  addToCartButton.textContent = '+ Pridať do servisného zoznamu';
-  addToCartButton.classList.remove('is-added');
-
-  const servicesList = document.getElementById('zone-services-list');
-  servicesList.replaceChildren();
-  zone.serviceIds.forEach((serviceId) => {
-    const service = SERVICES.find((item) => item.id === serviceId);
-    if (!service) return;
-
-    const label = document.createElement('label');
-    const checkbox = document.createElement('input');
-    const title = document.createElement('span');
-    label.className = 'checkbox-item';
-    checkbox.type = 'checkbox';
-    checkbox.value = service.id;
-    checkbox.checked = true;
-    title.textContent = service.title;
-    label.append(checkbox, title);
-    servicesList.appendChild(label);
-  });
-
-  const symptoms = document.getElementById('zone-symptoms');
-  symptoms.replaceChildren();
-  zone.symptoms.forEach((symptom) => {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = 'chip';
-    chip.textContent = `+ ${symptom}`;
-    chip.addEventListener('click', () => {
-      const note = document.getElementById('problem-note');
-      note.value = note.value ? `${note.value}\n${symptom}` : symptom;
-      note.focus();
-    });
-    symptoms.appendChild(chip);
-  });
-
-  zonePanel.classList.remove('hidden');
-  openGlassDrawer();
-}
-
-function closeZonePanel() {
-  zonePanel.classList.add('hidden');
-  tireOptions.classList.add('hidden');
-  document.querySelectorAll('.zone-button').forEach((pin) => {
-    pin.classList.remove('is-active');
-    pin.setAttribute('aria-pressed', 'false');
-  });
-  activeZoneId = null;
-}
-
-document.querySelectorAll('.zone-button').forEach((button) => {
-  button.addEventListener('click', () => selectZone(button.dataset.zone));
-});
-
-function openGlassDrawer({ scrollToCart = false } = {}) {
-  window.clearTimeout(drawerCloseTimeout);
-  drawerOpener = document.activeElement;
-  glassDrawer.classList.remove('hidden');
-  glassDrawer.setAttribute('aria-hidden', 'false');
-  window.requestAnimationFrame(() => {
-    glassDrawer.classList.add('is-open');
-    if (scrollToCart) cartContent.scrollIntoView({ block: 'start' });
-    document.getElementById('close-glass-drawer').focus();
-  });
-}
-
-function closeGlassDrawer() {
-  if (glassDrawer.classList.contains('hidden')) {
-    closeZonePanel();
+  if (!values.name || !values.phone || !values.email || !values.vehicle) {
+    dom.bookingFormError.textContent =
+      'Vyplňte prosím všetky povinné polia (meno, telefón, e-mail a údaje o vozidle).';
+    dom.bookingFormError.classList.remove('hidden');
     return;
   }
 
-  window.clearTimeout(drawerCloseTimeout);
-  glassDrawer.classList.remove('is-open');
-  glassDrawer.setAttribute('aria-hidden', 'true');
-  closeZonePanel();
-  drawerCloseTimeout = window.setTimeout(() => {
-    glassDrawer.classList.add('hidden');
-    if (drawerOpener instanceof HTMLElement) drawerOpener.focus();
-  }, 280);
+  dom.bookingFormError.classList.add('hidden');
+  const totals = calculateTotals();
+  const refCode = createOrderReference();
+  const plainSummary = buildOrderPlainText(values, totals, refCode);
+  const subject = `Nezáväzná objednávka ${refCode} — ${values.vehicle}`;
+
+  state.lastOrderText = plainSummary;
+  state.lastOrderSubject = subject;
+
+  // Voliteľné online odoslanie cez Web3Forms, ak je nastavený kľúč
+  if (WEB3FORMS_KEY) {
+    try {
+      const fd = new FormData();
+      fd.set('access_key', WEB3FORMS_KEY);
+      fd.set('subject', subject);
+      fd.set('from_name', COMPANY_INFO.name);
+      fd.set('message', plainSummary);
+      await fetch('https://api.web3forms.com/submit', { method: 'POST', body: fd });
+    } catch {
+      // Zobrazíme lokálne potvrdenie + možnosť odoslať e-mailom
+    }
+  }
+
+  dom.confirmRefCode.textContent = refCode;
+  dom.confirmationDetails.replaceChildren();
+
+  const summaryCells = [
+    { label: 'Zákazník', value: `${values.name} · ${values.phone}` },
+    { label: 'E-mail', value: values.email },
+    { label: 'Vozidlo', value: `${values.vehicle} (${VEHICLE_TYPES[state.vehicleType].shortLabel})` },
+    { label: 'EČV / VIN', value: values.vin || 'Neuvedené' },
+    { label: 'Preferovaný termín', value: `${values.date || 'Podľa dohody'} · ${values.slot}` },
+    {
+      label: 'Orientačný odhad',
+      value: totals.items.length ? `${totals.priceLabel} (${totals.timeLabel})` : 'Podľa obhliadky'
+    },
+    {
+      label: 'Vybrané úkony a príznaky',
+      value: totals.items.length
+        ? totals.items.map((item) => `${item.zoneTitle}: ${item.title}`).join(' · ')
+        : 'Všeobecná obhliadka vozidla',
+      wide: true
+    }
+  ];
+
+  if (values.note) {
+    summaryCells.push({ label: 'Poznámka zákazníka', value: values.note, wide: true });
+  }
+
+  summaryCells.forEach((cell) => {
+    const box = document.createElement('div');
+    box.className = `confirm-cell${cell.wide ? ' is-wide' : ''}`;
+    const lbl = document.createElement('span');
+    lbl.textContent = cell.label;
+    const val = document.createElement('strong');
+    val.textContent = cell.value;
+    box.append(lbl, val);
+    dom.confirmationDetails.appendChild(box);
+  });
+
+  dom.bookingForm.classList.add('hidden');
+  dom.bookingConfirmation.classList.remove('hidden');
+  showToast('Nezáväzná objednávka bola zaevidovaná.');
 }
 
-document.getElementById('close-glass-drawer').addEventListener('click', closeGlassDrawer);
-background.addEventListener('click', closeGlassDrawer);
+// =========================================================================
+// Katalóg všetkých služieb s vyhľadávaním
+// =========================================================================
+function renderCatalogGrid(query = '') {
+  const needle = query.trim().toLowerCase();
+  const allItems = getAllItems().filter((item) => {
+    if (!needle) return true;
+    return (
+      item.title.toLowerCase().includes(needle) ||
+      item.description.toLowerCase().includes(needle) ||
+      item.zoneTitle.toLowerCase().includes(needle)
+    );
+  });
 
-tireSize.addEventListener('change', () => {
-  const isCustomSize = tireSize.value === 'other';
-  customTireSize.classList.toggle('hidden', !isCustomSize);
-  if (isCustomSize) customTireSize.focus();
-});
-
-function updateCartUI() {
-  document.getElementById('cart-count').textContent = `(${serviceCart.length})`;
-  document.getElementById('drawer-count').textContent = serviceCart.length;
-  const itemsContainer = document.getElementById('cart-items-container');
-  const clearCartButton = document.getElementById('clear-cart-btn');
-  itemsContainer.replaceChildren();
-  clearCartButton.disabled = serviceCart.length === 0;
-
-  if (serviceCart.length === 0) {
-    const emptyMessage = document.createElement('p');
-    emptyMessage.className = 'empty-cart';
-    emptyMessage.textContent = 'Servisný plán je prázdny. Vyberte servisnú zónu alebo pridajte službu z katalógu.';
-    itemsContainer.appendChild(emptyMessage);
+  dom.catalogGrid.replaceChildren();
+  if (allItems.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'calc-empty';
+    empty.textContent = 'Pre zadaný výraz sme nenašli žiadnu službu ani príznak.';
+    dom.catalogGrid.appendChild(empty);
     return;
   }
 
-  Object.values(DIAGNOSTIC_ZONES).forEach((zone) => {
-    const zoneItems = serviceCart.filter((item) => item.zoneId === zone.id);
-    if (zoneItems.length === 0) return;
+  allItems.forEach((item) => {
+    const isSelected = state.selectedIds.includes(item.id);
+    const scaled = getScaledPrice(item);
 
-    const group = document.createElement('section');
-    const heading = document.createElement('h4');
-    group.className = 'cart-zone-group';
-    heading.className = 'cart-zone-title';
-    heading.textContent = zone.label;
-    group.appendChild(heading);
+    const card = document.createElement('article');
+    card.className = 'catalog-card';
 
-    zoneItems.forEach((item) => {
-      const card = document.createElement('article');
-      const details = document.createElement('div');
-      const services = document.createElement('p');
-      const removeButton = document.createElement('button');
-      const serviceTitles = item.serviceIds
-        .map((serviceId) => SERVICES.find((service) => service.id === serviceId)?.title)
-        .filter(Boolean);
+    const top = document.createElement('div');
+    top.innerHTML = `<p class="catalog-card-meta">${item.zoneTitle} · ${item.type === 'symptom' ? 'Príznak (pre laika)' : 'Bežný úkon'}</p>`;
+    const h3 = document.createElement('h3');
+    h3.textContent = item.title;
+    const p = document.createElement('p');
+    p.textContent = item.description;
+    top.append(h3, p);
 
-      card.className = 'cart-item';
-      details.className = 'cart-item-details';
-      services.className = 'cart-item-services';
-      services.textContent = serviceTitles.length
-        ? serviceTitles.join(', ')
-        : 'Diagnostika podľa popisu';
-      details.appendChild(services);
+    const actions = document.createElement('div');
+    actions.className = 'catalog-card-actions';
 
-      if (item.note) {
-        const note = document.createElement('p');
-        note.className = 'cart-item-note';
-        note.textContent = item.note;
-        details.appendChild(note);
-      }
+    const priceInfo = document.createElement('span');
+    priceInfo.className = 'diag-price tabular-num';
+    priceInfo.textContent = `od ${scaled.min} €`;
 
-      removeButton.type = 'button';
-      removeButton.className = 'close-btn cart-remove-btn';
-      removeButton.dataset.removeId = item.id;
-      removeButton.setAttribute('aria-label', 'Odstrániť položku zo servisného plánu');
-      removeButton.textContent = '✕';
-      card.append(details, removeButton);
-      group.appendChild(card);
+    const btnGroup = document.createElement('div');
+    btnGroup.style.display = 'flex';
+    btnGroup.style.gap = '6px';
+
+    const showZoneBtn = document.createElement('button');
+    showZoneBtn.type = 'button';
+    showZoneBtn.className = 'diag-toggle-btn';
+    showZoneBtn.textContent = '3D zóna';
+    showZoneBtn.addEventListener('click', () => {
+      closeAllModals();
+      openZone(item.zoneId);
     });
 
-    itemsContainer.appendChild(group);
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = `diag-toggle-btn${isSelected ? ' is-selected' : ''}`;
+    addBtn.textContent = isSelected ? '✓ Vybrané' : '+ Pridať';
+    addBtn.addEventListener('click', () => {
+      toggleItemSelection(item.id);
+    });
+
+    btnGroup.append(showZoneBtn, addBtn);
+    actions.append(priceInfo, btnGroup);
+    card.append(top, actions);
+    dom.catalogGrid.appendChild(card);
   });
 }
 
-function addCartEntry(zoneId, serviceIds, note = '') {
-  const zone = DIAGNOSTIC_ZONES[zoneId];
-  if (!zone) return;
+// =========================================================================
+// Inicializácia 3D scény
+// =========================================================================
+const carScene = new CarShowroomScene({
+  container: dom.canvasMount,
+  hotspotLayer: dom.hotspotsLayer,
+  hoverTooltip: dom.hoverTooltip,
+  onZoneSelect: (zoneId) => {
+    state.activeZoneId = zoneId;
+    renderZonePanel();
+    openDrawer('zone');
+  },
+  onLoadProgress: (percent, label) => {
+    dom.sceneLoaderBar.style.width = `${percent}%`;
+    dom.sceneLoaderText.textContent = label;
+  },
+  onLoadComplete: ({ source, url }) => {
+    dom.sceneLoader.classList.add('is-done');
+    if (source === 'glb') {
+      dom.activeModelStatus.textContent = `Aktívny model: Vlastný 3D model (${url || 'lokálny .glb'})`;
+      showToast('Vlastný 3D model (.glb) bol úspešne načítaný.');
+    } else {
+      dom.activeModelStatus.textContent =
+        'Aktívny model: Vstavaný 3D sportback (otváracia kapota a dvere)';
+    }
+  },
+  onFallbackActivated: (reason) => {
+    dom.sceneLoader.classList.add('is-done');
+    dom.webglFallback.classList.remove('hidden');
+    dom.webglFallbackText.textContent = reason;
+  }
+});
 
-  const validServiceIds = serviceIds.filter((serviceId) =>
-    zone.serviceIds.includes(serviceId) && SERVICES.some((service) => service.id === serviceId)
-  );
-  const cleanNote = note.trim();
-  if (validServiceIds.length === 0 && !cleanNote) return;
+// =========================================================================
+// Event listenery
+// =========================================================================
+loadPersistedState();
+renderBottomDockZones();
+syncAllCalculatorViews();
 
-  serviceCart.push({
-    id: createCartId(),
-    zoneId: zone.id,
-    serviceIds: validServiceIds,
-    note: cleanNote
+dom.brandResetLink.addEventListener('click', (event) => {
+  event.preventDefault();
+  closeDrawer();
+  carScene.resetView();
+  dom.togglePartsBtn.classList.remove('is-active');
+  dom.togglePartsLabel.textContent = 'Otvoriť časti';
+});
+
+dom.navDiagnostics.addEventListener('click', () => {
+  openZone(state.activeZoneId || 'engine');
+});
+
+dom.openCalculatorBtn.addEventListener('click', () => {
+  openDrawer('calculator');
+});
+
+dom.closeDrawerBtn.addEventListener('click', closeDrawer);
+
+document.querySelectorAll('[data-drawer-tab]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    state.drawerTab = btn.dataset.drawerTab;
+    syncDrawerTabs();
+    syncDockActiveState();
   });
-  const saved = saveCart();
-  updateCartUI();
-  showToast(
-    saved ? 'Služba bola pridaná do servisného plánu.' : 'Služba je pridaná, ale prehliadač ju nedokázal uložiť.',
-    saved ? 'success' : 'error'
-  );
+});
+
+document.querySelectorAll('[data-zone-subtab]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    state.zoneSubtab = btn.dataset.zoneSubtab;
+    renderZonePanel();
+  });
+});
+
+document.querySelectorAll('[data-vehicle-type]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    state.vehicleType = btn.dataset.vehicleType;
+    persistState();
+    syncAllCalculatorViews();
+  });
+});
+
+dom.miniOpenCalcBtn.addEventListener('click', () => {
+  state.drawerTab = 'calculator';
+  syncDrawerTabs();
+  syncDockActiveState();
+});
+
+dom.clearCalculatorBtn.addEventListener('click', () => {
+  if (state.selectedIds.length === 0) return;
+  state.selectedIds = [];
+  persistState();
+  syncAllCalculatorViews();
+  showToast('Kalkulačka bola vyprázdnená.');
+});
+
+dom.proceedBookingBtn.addEventListener('click', () => {
+  openBookingModal();
+});
+
+dom.togglePartsBtn.addEventListener('click', () => {
+  const opened = carScene.toggleOpenAllParts();
+  dom.togglePartsBtn.classList.toggle('is-active', opened);
+  dom.togglePartsLabel.textContent = opened ? 'Zavrieť časti' : 'Otvoriť časti';
+});
+
+dom.resetViewBtn.addEventListener('click', () => {
+  carScene.resetView();
+  dom.togglePartsBtn.classList.remove('is-active');
+  dom.togglePartsLabel.textContent = 'Otvoriť časti';
+  syncDockActiveState();
+});
+
+function toggleDockCollapse() {
+  const collapsed = dom.bottomDockWrap.classList.toggle('is-collapsed');
+  dom.dockCollapseBtn.setAttribute('aria-expanded', String(!collapsed));
+  dom.dockCollapseLabel.textContent = collapsed ? '▴ Zobraziť lištu' : '▾ Skryť lištu';
 }
 
-document.getElementById('cart-items-container').addEventListener('click', (event) => {
-  const removeButton = event.target.closest('[data-remove-id]');
-  if (!removeButton) return;
-  const itemIndex = serviceCart.findIndex((item) => item.id === removeButton.dataset.removeId);
-  if (itemIndex < 0) return;
-  serviceCart.splice(itemIndex, 1);
-  const saved = saveCart();
-  updateCartUI();
-  if (!saved) showToast('Zmena sa prejaví len v tejto relácii; uloženie zlyhalo.', 'error');
-});
+dom.dockCollapseBtn.addEventListener('click', toggleDockCollapse);
 
-document.getElementById('clear-cart-btn').addEventListener('click', () => {
-  if (serviceCart.length === 0) return;
-  serviceCart.length = 0;
-  const saved = saveCart();
-  updateCartUI();
-  showToast(
-    saved ? 'Servisný plán bol vyprázdnený.' : 'Plán bol vymazaný len pre túto reláciu.',
-    saved ? 'success' : 'error'
-  );
-});
-
-updateCartUI();
-
-addToCartButton.addEventListener('click', () => {
-  if (!activeZoneId) return;
-
-  const checkedServiceIds = Array.from(
-    document.querySelectorAll('#zone-services-list input:checked'),
-    (input) => input.value
-  );
-  const noteLines = [document.getElementById('problem-note').value.trim()].filter(Boolean);
-  if (activeZoneId === 'wheels') {
-    if (tireSeason.value) noteLines.push(`Sezóna: ${tireSeason.value}`);
-    const selectedTireSize = tireSize.value === 'other' ? customTireSize.value.trim() : tireSize.value;
-    if (selectedTireSize) noteLines.push(`Rozmer: ${selectedTireSize}`);
-  }
-  const note = noteLines.join('\n');
-
-  if (checkedServiceIds.length === 0 && !note) {
-    zoneFeedback.textContent = 'Vyberte službu alebo stručne opíšte problém.';
-    zoneFeedback.classList.add('is-error');
-    return;
-  }
-
-  const zoneId = activeZoneId;
-  serviceCart.push({
-    id: createCartId(),
-    zoneId,
-    serviceIds: checkedServiceIds,
-    note
-  });
-  const saved = saveCart();
-  updateCartUI();
-  zoneFeedback.textContent = saved
-    ? 'Pridané do servisného plánu.'
-    : 'Pridané, ale prehliadač tento plán neuložil.';
-  zoneFeedback.classList.remove('is-error');
-  addToCartButton.textContent = '✓ Pridané do servisného plánu';
-  addToCartButton.classList.add('is-added');
-  showToast(
-    saved ? 'Zóna bola pridaná do servisného plánu.' : 'Položka je pridaná, ale uloženie zlyhalo.',
-    saved ? 'success' : 'error'
-  );
-
-  window.clearTimeout(confirmationTimeout);
-  confirmationTimeout = window.setTimeout(() => {
-    addToCartButton.textContent = '+ Pridať do servisného zoznamu';
-    addToCartButton.classList.remove('is-added');
-  }, 1800);
-});
-
-const allServicesGrid = document.getElementById('all-services-grid');
-SERVICES.forEach((service) => {
-  const card = document.createElement('article');
-  const content = document.createElement('div');
-  const category = document.createElement('small');
-  const title = document.createElement('h3');
-  const description = document.createElement('p');
-  const actions = document.createElement('div');
-  const jumpButton = document.createElement('button');
-  const addButton = document.createElement('button');
-
-  card.className = 'service-card';
-  actions.className = 'service-card-actions';
-  category.textContent = service.category;
-  title.textContent = service.title;
-  description.textContent = service.description;
-  jumpButton.type = 'button';
-  jumpButton.className = 'btn btn-ghost';
-  jumpButton.dataset.jumpZone = service.zoneId;
-  jumpButton.textContent = 'Zobraziť zónu';
-  addButton.type = 'button';
-  addButton.className = 'btn btn-primary';
-  addButton.dataset.addService = service.id;
-  addButton.textContent = '+ Pridať';
-  content.append(category, title, description);
-  actions.append(jumpButton, addButton);
-  card.append(content, actions);
-  allServicesGrid.appendChild(card);
-});
-
-allServicesGrid.addEventListener('click', (event) => {
-  const addButton = event.target.closest('[data-add-service]');
-  if (addButton) {
-    const service = SERVICES.find((item) => item.id === addButton.dataset.addService);
-    if (service) addCartEntry(service.zoneId, [service.id]);
-    return;
-  }
-
-  const jumpButton = event.target.closest('[data-jump-zone]');
-  if (!jumpButton) return;
-  document.getElementById('services-modal').classList.add('hidden');
-  selectZone(jumpButton.dataset.jumpZone);
-});
-
-document.querySelectorAll('[data-modal]').forEach((button) => {
-  button.addEventListener('click', () => {
-    document.getElementById(button.dataset.modal).classList.remove('hidden');
+// Modals
+document.querySelectorAll('[data-open-modal]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const id = btn.dataset.openModal;
+    if (id === 'catalog-modal') renderCatalogGrid(dom.catalogSearchInput.value);
+    openModal(id);
   });
 });
 
-function openCart() {
-  closeZonePanel();
-  updateCartUI();
-  openGlassDrawer({ scrollToCart: true });
-}
-
-document.getElementById('open-cart-btn').addEventListener('click', openCart);
-document.getElementById('quick-booking-btn').addEventListener('click', () => {
-  const make = document.getElementById('quick-car-make').value.trim();
-  const model = document.getElementById('quick-car-model').value.trim();
-  const service = SERVICES.find((item) => item.id === document.getElementById('quick-service').value);
-  const carDescription = [make, model].filter(Boolean).join(' ');
-
-  if (carDescription) document.getElementById('cust-car').value = carDescription;
-  if (service) addCartEntry(service.zoneId, [service.id]);
-  openCart();
-});
-
-document.querySelectorAll('[data-close-modal]').forEach((button) => {
-  button.addEventListener('click', () => {
-    button.closest('.modal-backdrop').classList.add('hidden');
-  });
+document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+  btn.addEventListener('click', closeAllModals);
 });
 
 document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
@@ -470,125 +855,76 @@ document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
   });
 });
 
-document.addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape') return;
-  closeGlassDrawer();
-  document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach((modal) => {
-    modal.classList.add('hidden');
-  });
+// Booking submit & confirmation buttons
+dom.bookingForm.addEventListener('submit', handleBookingSubmit);
+
+dom.confirmCopyBtn.addEventListener('click', async () => {
+  const ok = await copyText(state.lastOrderText);
+  showToast(
+    ok ? 'Súhrn objednávky bol skopírovaný do schránky.' : 'Kopírovanie zlyhalo.',
+    ok ? 'info' : 'error'
+  );
 });
 
-function buildOrderSummary() {
-  const name = document.getElementById('cust-name').value.trim();
-  const phone = document.getElementById('cust-phone').value.trim();
-  const email = document.getElementById('cust-email').value.trim();
-  const car = document.getElementById('cust-car').value.trim();
-  const plate = document.getElementById('cust-plate').value.trim();
-  const date = document.getElementById('cust-date').value;
-  const time = document.getElementById('cust-time').value;
-  const orderLines = [];
+dom.confirmMailtoBtn.addEventListener('click', () => {
+  const mailtoUrl = `mailto:${COMPANY_INFO.email}?subject=${encodeURIComponent(state.lastOrderSubject)}&body=${encodeURIComponent(state.lastOrderText)}`;
+  window.location.href = mailtoUrl;
+});
 
-  Object.values(DIAGNOSTIC_ZONES).forEach((zone) => {
-    const items = serviceCart.filter((item) => item.zoneId === zone.id);
-    if (items.length === 0) return;
-    orderLines.push(`${zone.label}:`);
-    items.forEach((item) => {
-      const titles = item.serviceIds
-        .map((serviceId) => SERVICES.find((service) => service.id === serviceId)?.title)
-        .filter(Boolean);
-      orderLines.push(`  - ${titles.join(', ') || 'Diagnostika podľa popisu'}`);
-      if (item.note) orderLines.push(`    Poznámka: ${item.note}`);
-    });
-  });
+dom.confirmDoneBtn.addEventListener('click', () => {
+  closeAllModals();
+  closeDrawer();
+});
 
-  const preferredVisit = [date, time].filter(Boolean).join(' ') || 'Neuvedený';
-  const body = [
-    `Dobrý deň,`,
-    ``,
-    `mám záujem o servis v spoločnosti ${COMPANY_INFO.name}.`,
-    ``,
-    `KONTAKT`,
-    `Meno: ${name || 'Neuvedené'}`,
-    `Telefón: ${phone || 'Neuvedený'}`,
-    `E-mail: ${email || 'Neuvedený'}`,
-    `Vozidlo: ${car || 'Neuvedené'}`,
-    `ŠPZ: ${plate || 'Neuvedená'}`,
-    `Preferovaný termín: ${preferredVisit}`,
-    ``,
-    `SERVISNÝ PLÁN`,
-    ...(orderLines.length ? orderLines : ['Bez vybraných služieb - všeobecný dopyt.']),
-    ``,
-    `${COMPANY_INFO.address}`,
-    `Tel.: ${COMPANY_INFO.phones.join(' | ')}`,
-    `E-mail: ${COMPANY_INFO.email}`
-  ].join('\n');
+// Catalog search
+dom.catalogSearchInput.addEventListener('input', (event) => {
+  renderCatalogGrid(event.target.value);
+});
 
-  return { body, subject: `Dopyt na servis - ${name || 'D&T CARS'}` };
-}
-
-async function copyOrderToClipboard(body) {
+// Local GLB testing
+dom.localGlbInput.addEventListener('change', async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
   try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(body);
-      return;
-    }
-
-    const temporaryField = document.createElement('textarea');
-    temporaryField.value = body;
-    temporaryField.setAttribute('readonly', '');
-    temporaryField.style.position = 'fixed';
-    temporaryField.style.opacity = '0';
-    document.body.appendChild(temporaryField);
-    temporaryField.select();
-    const copied = document.execCommand('copy');
-    temporaryField.remove();
-    if (!copied) throw new Error('Clipboard copy was rejected.');
+    dom.sceneLoader.classList.remove('is-done');
+    await carScene.loadLocalGlbFile(file);
+    closeAllModals();
   } catch (error) {
-    showToast('Objednávku sa nepodarilo skopírovať. Skúste to znova.', 'error');
-    return false;
+    dom.sceneLoader.classList.add('is-done');
+    showToast('Vybraný súbor sa nepodarilo načítať ako platný 3D model (.glb/.gltf).', 'error');
+    console.error(error);
+  } finally {
+    event.target.value = '';
   }
-  showToast('Kompletná objednávka bola skopírovaná.');
-  return true;
-}
-
-function openMailFallback(body, subject) {
-  window.location.href =
-    `mailto:${COMPANY_INFO.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-}
-
-document.getElementById('copy-order-btn').addEventListener('click', async () => {
-  const { body } = buildOrderSummary();
-  await copyOrderToClipboard(body);
 });
 
-document.getElementById('booking-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const { body, subject } = buildOrderSummary();
+dom.restoreProceduralBtn.addEventListener('click', () => {
+  carScene.mountProceduralCar();
+  closeAllModals();
+  showToast('Obnovený vstavaný interaktívny 3D model.');
+});
 
-  if (!WEB3FORMS_ACCESS_KEY) {
-    showToast('Web3Forms nie je nakonfigurovaný. Otváram e-mail; objednávku môžete aj skopírovať.', 'error');
-    openMailFallback(body, subject);
+// Keyboard shortcuts (Escape, R = reset view, H = toggle dock)
+document.addEventListener('keydown', (event) => {
+  const tag = document.activeElement?.tagName;
+  const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+
+  if (event.key === 'Escape') {
+    if (document.querySelector('.modal-backdrop:not(.hidden)')) {
+      closeAllModals();
+    } else if (state.drawerOpen) {
+      closeDrawer();
+    }
     return;
   }
 
-  const formData = new FormData(event.currentTarget);
-  formData.set('access_key', WEB3FORMS_ACCESS_KEY);
-  formData.set('subject', subject);
-  formData.set('from_name', COMPANY_INFO.name);
-  formData.set('message', body);
+  if (isTyping) return;
 
-  try {
-    const response = await fetch('https://api.web3forms.com/submit', {
-      method: 'POST',
-      body: formData
-    });
-    const result = await response.json();
-    if (!response.ok || (result.success !== true && result.success !== 'true')) {
-      throw new Error(result.message || 'Web3Forms rejected the order.');
-    }
-    showToast('Objednávka bola úspešne odoslaná.');
-  } catch (error) {
-    showToast('Online odoslanie zlyhalo. Otváram záložný e-mail.', 'error');
-    openMailFallback(body, subject);
+  if (event.key === 'r' || event.key === 'R') {
+    carScene.resetView();
+    dom.togglePartsBtn.classList.remove('is-active');
+    dom.togglePartsLabel.textContent = 'Otvoriť časti';
+  } else if (event.key === 'h' || event.key === 'H') {
+    toggleDockCollapse();
   }
 });

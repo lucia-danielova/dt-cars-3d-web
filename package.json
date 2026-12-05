@@ -6,10 +6,11 @@
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js",
-    "build": "node --check server.js",
-    "lint": "node --check server.js && node --check js/main.js && node --check js/data/services.js"
+    "build": "node --check server.js && node --check js/main.js",
+    "lint": "node --check server.js && node --check js/config.js && node --check js/data/services.js && node --check js/scene/proceduralCar.js && node --check js/scene/carScene.js && node --check js/main.js"
   },
   "dependencies": {
-    "express": "^5.3.0"
+    "express": "^5.3.0",
+    "three": "^0.187.0"
   }
 }
