@@ -32,10 +32,20 @@ app.use('/css', express.static(path.join(__dirname, 'css')));
 app.use('/js', express.static(path.join(__dirname, 'js')));
 app.use(
   '/vendor/three',
+  express.static(path.join(__dirname, 'vendor', 'three'), {
+    maxAge: '1d'
+  })
+);
+app.use(
+  '/vendor/three',
   express.static(path.join(__dirname, 'node_modules', 'three'), {
     maxAge: '1d'
   })
 );
+
+app.get('/favicon.ico', (_req, res) => {
+  res.status(204).end();
+});
 
 app.get('/api/model-info', (_req, res) => {
   res.json({

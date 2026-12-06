@@ -384,7 +384,10 @@ export class CarShowroomScene {
     this.onLoadProgress?.(18, 'Inicializácia 3D dielne...');
 
     let modelUrl = MODEL_CONFIG.customModelUrl?.trim() || '';
-    if (!modelUrl && MODEL_CONFIG.autoDetectEndpoint) {
+    const isStaticHost =
+      window.location.protocol === 'file:' || /\.github\.io$/i.test(window.location.hostname);
+
+    if (!modelUrl && MODEL_CONFIG.autoDetectEndpoint && !isStaticHost) {
       const controller = new AbortController();
       const timeoutId = window.setTimeout(() => controller.abort(), 2500);
       try {
