@@ -44,11 +44,13 @@ const dom = {
   openCalculatorBtn: document.getElementById('open-calculator-btn'),
   brandResetLink: document.getElementById('brand-reset-link'),
   navDiagnostics: document.getElementById('nav-diagnostics'),
+  mobileMenuBtn: document.getElementById('mobile-menu-btn'),
+  mobileMenu: document.getElementById('mobile-menu'),
+  mobileNavDiagnostics: document.getElementById('mobile-nav-diagnostics'),
+  mobileToggleParts: document.getElementById('mobile-toggle-parts'),
+  mobileResetView: document.getElementById('mobile-reset-view'),
 
-  bottomDockWrap: document.getElementById('bottom-dock-wrap'),
-  dockCollapseBtn: document.getElementById('dock-collapse-btn'),
-  dockCollapseLabel: document.getElementById('dock-collapse-label'),
-  dockZones: document.getElementById('dock-zones'),
+  drawerZoneSwitcher: document.getElementById('drawer-zone-switcher'),
   togglePartsBtn: document.getElementById('toggle-parts-btn'),
   togglePartsLabel: document.getElementById('toggle-parts-label'),
   resetViewBtn: document.getElementById('reset-view-btn'),
@@ -208,26 +210,28 @@ function persistState() {
 }
 
 // =========================================================================
-// Spodný dok s ikonami všetkých 7 sekcií
+// Prepínač všetkých 7 sekcií v bočnom paneli diagnostiky
 // =========================================================================
-function renderBottomDockZones() {
-  dom.dockZones.replaceChildren();
+function renderDrawerZoneSwitcher() {
+  if (!dom.drawerZoneSwitcher) return;
+  dom.drawerZoneSwitcher.replaceChildren();
 
   CAR_ZONES.forEach((zone) => {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'dock-zone-btn';
+    btn.className = 'drawer-zone-btn';
     btn.dataset.zone = zone.id;
     btn.innerHTML = `${ZONE_ICONS[zone.icon] || ''}<span>${zone.shortLabel}</span>`;
     btn.addEventListener('click', () => {
       openZone(zone.id);
     });
-    dom.dockZones.appendChild(btn);
+    dom.drawerZoneSwitcher.appendChild(btn);
   });
 }
 
-function syncDockActiveState() {
-  dom.dockZones.querySelectorAll('.dock-zone-btn').forEach((btn) => {
+function syncZoneSwitcherState() {
+  if (!dom.drawerZoneSwitcher) return;
+  dom.drawerZoneSwitcher.querySelectorAll('.drawer-zone-btn').forEach((btn) => {
     const active = state.drawerOpen && state.drawerTab === 'zone' && btn.dataset.zone === state.activeZoneId;
     btn.classList.toggle('is-active', active);
     btn.setAttribute('aria-pressed', String(active));
@@ -249,7 +253,7 @@ function openDrawer(tab = 'zone') {
   });
 
   syncDrawerTabs();
-  syncDockActiveState();
+  syncZoneSwitcherState();
 }
 
 function closeDrawer() {
@@ -258,7 +262,7 @@ function closeDrawer() {
   dom.drawer.classList.remove('is-open');
   dom.drawer.setAttribute('aria-hidden', 'true');
   carScene?.clearSelection();
-  syncDockActiveState();
+  syncZoneSwitcherState();
 
   drawerHideTimer = window.setTimeout(() => {
     if (!state.drawerOpen) dom.drawer.classList.add('hidden');
@@ -459,6 +463,14 @@ function closeAllModals() {
   document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach((modal) => {
     modal.classList.add('hidden');
   });
+}
+
+function closeTopModal() {
+  const openModals = [...document.querySelectorAll('.modal-backdrop:not(.hidden)')];
+  if (openModals.length === 0) return false;
+  const topModal = openModals.find((m) => m.classList.contains('modal-layer-top')) || openModals[openModals.length - 1];
+  topModal.classList.add('hidden');
+  return true;
 }
 
 function openBookingModal() {
@@ -722,7 +734,7 @@ function renderCatalogGrid(query = '') {
 let carScene = null;
 
 loadPersistedState();
-renderBottomDockZones();
+renderDrawerZoneSwitcher();
 syncAllCalculatorViews();
 
 try {
@@ -770,8 +782,8 @@ dom.brandResetLink.addEventListener('click', (event) => {
   event.preventDefault();
   closeDrawer();
   carScene?.resetView();
-  dom.togglePartsBtn.classList.remove('is-active');
-  dom.togglePartsLabel.textContent = 'Otvoriť časti';
+  dom.togglePartsBtn?.classList.remove('is-active');
+  if (dom.togglePartsLabel) dom.togglePartsLabel.textContent = 'Otvoriť kapotu a dvere';
 });
 
 dom.navDiagnostics.addEventListener('click', () => {
@@ -788,7 +800,7 @@ document.querySelectorAll('[data-drawer-tab]').forEach((btn) => {
   btn.addEventListener('click', () => {
     state.drawerTab = btn.dataset.drawerTab;
     syncDrawerTabs();
-    syncDockActiveState();
+    syncZoneSwitcherState();
   });
 });
 
@@ -810,7 +822,7 @@ document.querySelectorAll('[data-vehicle-type]').forEach((btn) => {
 dom.miniOpenCalcBtn.addEventListener('click', () => {
   state.drawerTab = 'calculator';
   syncDrawerTabs();
-  syncDockActiveState();
+  syncZoneSwitcherState();
 });
 
 dom.clearCalculatorBtn.addEventListener('click', () => {
@@ -825,30 +837,70 @@ dom.proceedBookingBtn.addEventListener('click', () => {
   openBookingModal();
 });
 
-dom.togglePartsBtn.addEventListener('click', () => {
-  const opened = Boolean(carScene?.toggleOpenAllParts());
-  dom.togglePartsBtn.classList.toggle('is-active', opened);
-  dom.togglePartsLabel.textContent = opened ? 'Zavrieť časti' : 'Otvoriť časti';
-});
-
-dom.resetViewBtn.addEventListener('click', () => {
-  carScene?.resetView();
-  dom.togglePartsBtn.classList.remove('is-active');
-  dom.togglePartsLabel.textContent = 'Otvoriť časti';
-  syncDockActiveState();
-});
-
-function toggleDockCollapse() {
-  const collapsed = dom.bottomDockWrap.classList.toggle('is-collapsed');
-  dom.dockCollapseBtn.setAttribute('aria-expanded', String(!collapsed));
-  dom.dockCollapseLabel.textContent = collapsed ? '▴ Zobraziť lištu' : '▾ Skryť lištu';
+function closeMobileMenu() {
+  if (!dom.mobileMenu || dom.mobileMenu.classList.contains('hidden')) return;
+  dom.mobileMenu.classList.add('hidden');
+  dom.mobileMenuBtn?.setAttribute('aria-expanded', 'false');
 }
 
-dom.dockCollapseBtn.addEventListener('click', toggleDockCollapse);
+function toggleMobileMenu() {
+  if (!dom.mobileMenu) return;
+  const isNowHidden = dom.mobileMenu.classList.toggle('hidden');
+  dom.mobileMenuBtn?.setAttribute('aria-expanded', String(!isNowHidden));
+}
+
+function syncPartsButtonLabels(opened) {
+  dom.togglePartsBtn?.classList.toggle('is-active', opened);
+  const label = opened ? 'Zavrieť kapotu a dvere' : 'Otvoriť kapotu a dvere';
+  if (dom.togglePartsLabel) dom.togglePartsLabel.textContent = label;
+  if (dom.mobileToggleParts) dom.mobileToggleParts.textContent = label;
+}
+
+dom.mobileMenuBtn?.addEventListener('click', (event) => {
+  event.stopPropagation();
+  toggleMobileMenu();
+});
+
+document.addEventListener('click', (event) => {
+  if (!dom.mobileMenu || dom.mobileMenu.classList.contains('hidden')) return;
+  if (!dom.mobileMenu.contains(event.target) && event.target !== dom.mobileMenuBtn) {
+    closeMobileMenu();
+  }
+});
+
+dom.mobileNavDiagnostics?.addEventListener('click', () => {
+  closeMobileMenu();
+  openZone(state.activeZoneId || 'engine');
+});
+
+dom.mobileToggleParts?.addEventListener('click', () => {
+  const opened = Boolean(carScene?.toggleOpenAllParts());
+  syncPartsButtonLabels(opened);
+  closeMobileMenu();
+});
+
+dom.mobileResetView?.addEventListener('click', () => {
+  carScene?.resetView();
+  syncPartsButtonLabels(false);
+  syncZoneSwitcherState();
+  closeMobileMenu();
+});
+
+dom.togglePartsBtn?.addEventListener('click', () => {
+  const opened = Boolean(carScene?.toggleOpenAllParts());
+  syncPartsButtonLabels(opened);
+});
+
+dom.resetViewBtn?.addEventListener('click', () => {
+  carScene?.resetView();
+  syncPartsButtonLabels(false);
+  syncZoneSwitcherState();
+});
 
 // Modals
 document.querySelectorAll('[data-open-modal]').forEach((btn) => {
   btn.addEventListener('click', () => {
+    closeMobileMenu();
     const id = btn.dataset.openModal;
     if (id === 'catalog-modal') renderCatalogGrid(dom.catalogSearchInput.value);
     openModal(id);
@@ -856,7 +908,14 @@ document.querySelectorAll('[data-open-modal]').forEach((btn) => {
 });
 
 document.querySelectorAll('[data-close-modal]').forEach((btn) => {
-  btn.addEventListener('click', closeAllModals);
+  btn.addEventListener('click', () => {
+    const modal = btn.closest('.modal-backdrop');
+    if (modal) {
+      modal.classList.add('hidden');
+    } else {
+      closeAllModals();
+    }
+  });
 });
 
 document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
@@ -914,15 +973,20 @@ dom.restoreProceduralBtn.addEventListener('click', () => {
   showToast('Obnovený vstavaný interaktívny 3D model.');
 });
 
-// Keyboard shortcuts (Escape, R = reset view, H = toggle dock)
+// Keyboard shortcuts (Escape, R = reset view)
 document.addEventListener('keydown', (event) => {
   const tag = document.activeElement?.tagName;
   const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 
   if (event.key === 'Escape') {
-    if (document.querySelector('.modal-backdrop:not(.hidden)')) {
-      closeAllModals();
-    } else if (state.drawerOpen) {
+    if (dom.mobileMenu && !dom.mobileMenu.classList.contains('hidden')) {
+      closeMobileMenu();
+      return;
+    }
+    if (closeTopModal()) {
+      return;
+    }
+    if (state.drawerOpen) {
       closeDrawer();
     }
     return;
@@ -932,9 +996,6 @@ document.addEventListener('keydown', (event) => {
 
   if (event.key === 'r' || event.key === 'R') {
     carScene?.resetView();
-    dom.togglePartsBtn.classList.remove('is-active');
-    dom.togglePartsLabel.textContent = 'Otvoriť časti';
-  } else if (event.key === 'h' || event.key === 'H') {
-    toggleDockCollapse();
+    syncPartsButtonLabels(false);
   }
 });

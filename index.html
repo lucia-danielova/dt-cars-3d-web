@@ -56,8 +56,30 @@
         <span class="cta-sep" aria-hidden="true">·</span>
         <span class="tabular-num" id="topbar-cart-count">0</span>
       </button>
+      <button
+        type="button"
+        class="mobile-menu-btn"
+        id="mobile-menu-btn"
+        aria-label="Otvoriť menu"
+        aria-expanded="false"
+        aria-controls="mobile-menu"
+      >
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round" />
+        </svg>
+      </button>
     </div>
   </header>
+
+  <!-- Mobilné rozbaľovacie menu (viditeľné na telefónoch) -->
+  <nav class="mobile-menu hidden" id="mobile-menu" aria-label="Mobilná navigácia">
+    <button type="button" class="mobile-menu-item" id="mobile-nav-diagnostics">3D Diagnostika vozidla</button>
+    <button type="button" class="mobile-menu-item" data-open-modal="catalog-modal">Cenník služieb</button>
+    <button type="button" class="mobile-menu-item" data-open-modal="model-modal">3D Model (.glb)</button>
+    <button type="button" class="mobile-menu-item" id="mobile-toggle-parts">Otvoriť kapotu a dvere</button>
+    <button type="button" class="mobile-menu-item" id="mobile-reset-view">Resetovať 3D pohľad</button>
+    <button type="button" class="mobile-menu-item" data-open-modal="contact-modal">Kontakt a navigácia</button>
+  </nav>
 
   <!-- Hlavné 3D javisko -->
   <main class="stage" id="stage" aria-label="Interaktívny 3D konfigurátor vozidla">
@@ -82,7 +104,7 @@
     <section class="hero-caption" id="hero-caption" aria-label="Úvodné pokyny">
       <p class="hero-kicker">Autoservis a pneuservis · Bratislava-Petržalka</p>
       <h1 class="hero-title">Kliknite na časť auta a zistite orientačnú cenu opravy</h1>
-      <p class="hero-subtitle">Otáčajte 3D modelom ťahaním alebo vyberte oblasť v spodnej lište.</p>
+      <p class="hero-subtitle">Otáčajte 3D modelom ťahaním a kliknite priamo na ľubovoľnú časť vozidla.</p>
     </section>
 
     <!-- Indikátor načítania 3D modelu -->
@@ -95,39 +117,18 @@
       </div>
     </div>
 
-    <!-- Zbaliteľný spodný ovládací dok -->
-    <div class="bottom-dock-wrap" id="bottom-dock-wrap">
-      <button
-        type="button"
-        class="dock-collapse-btn"
-        id="dock-collapse-btn"
-        aria-expanded="true"
-        aria-controls="bottom-dock"
-      >
-        <span id="dock-collapse-label">▾ Skryť lištu</span>
-      </button>
-
-      <nav class="bottom-dock" id="bottom-dock" aria-label="Sekcie 3D diagnostiky vozidla">
-        <div class="dock-zones" id="dock-zones"></div>
-
-        <div class="dock-divider" aria-hidden="true"></div>
-
-        <div class="dock-utilities">
-          <button type="button" class="dock-util-btn" id="toggle-parts-btn" title="Otvoriť alebo zavrieť kapotu a dvere">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-              <path d="M3 15l3-6h12l3 6M5 15v4M19 15v4M7 9l2-4h6l2 4" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-            <span id="toggle-parts-label">Otvoriť časti</span>
-          </button>
-          <button type="button" class="dock-util-btn" id="reset-view-btn" title="Vrátiť predvolený 3D pohľad (kláves R)">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-              <path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-            <span>Reset pohľadu</span>
-          </button>
-        </div>
+    <!-- Pätička stránky s právami, GDPR a odkazmi -->
+    <footer class="site-footer" role="contentinfo">
+      <p class="footer-copy">
+        © 2026 D&amp;T CARS s.r.o. · Všetky práva vyhradené · Kočánková 7, Bratislava - Petržalka
+      </p>
+      <nav class="footer-links" aria-label="Právne informácie a kontakt">
+        <button type="button" class="footer-link" data-open-modal="gdpr-modal">Ochrana osobných údajov (GDPR)</button>
+        <button type="button" class="footer-link" data-open-modal="terms-modal">Obchodné podmienky</button>
+        <button type="button" class="footer-link" data-open-modal="cookies-modal">Cookies</button>
+        <button type="button" class="footer-link" data-open-modal="contact-modal">Kontakt</button>
       </nav>
-    </div>
+    </footer>
   </main>
 
   <!-- Bočný panel (Desktop) / Spodný vysúvací panel (Mobil): Diagnostika zóny & Kalkulačka -->
@@ -139,6 +140,7 @@
     aria-labelledby="drawer-heading"
     aria-hidden="true"
   >
+    <div class="drawer-sheet-handle" aria-hidden="true"></div>
     <header class="drawer-header">
       <div class="drawer-mode-tabs" role="tablist" aria-label="Prepínač panelu">
         <button
@@ -169,11 +171,22 @@
 
     <!-- Pohľad 1: Diagnostika vybranej časti auta -->
     <div class="drawer-body" id="drawer-zone-view">
+      <nav class="drawer-zone-switcher" id="drawer-zone-switcher" aria-label="Výber časti vozidla"></nav>
+
+      <div class="drawer-scene-actions">
+        <button type="button" class="drawer-scene-btn" id="toggle-parts-btn">
+          <span id="toggle-parts-label">Otvoriť kapotu a dvere</span>
+        </button>
+        <button type="button" class="drawer-scene-btn" id="reset-view-btn">
+          <span>Resetovať 3D pohľad</span>
+        </button>
+      </div>
+
       <div class="zone-header-block">
         <p class="zone-meta" id="zone-meta-line">Vybraná oblasť vozidla</p>
         <h2 id="drawer-heading">Vyberte časť vozidla</h2>
         <p class="zone-subtitle" id="zone-subtitle-text">
-          Kliknite priamo na 3D model alebo zvoľte sekciu v spodnej lište.
+          Kliknite priamo na 3D model alebo prepnite oblasť vyššie.
         </p>
       </div>
 
@@ -339,6 +352,11 @@
           ></textarea>
         </label>
 
+        <p class="booking-gdpr-note">
+          Odoslaním nezáväznej objednávky beriete na vedomie spracúvanie osobných údajov výhradne na vybavenie vášho servisného dopytu podľa
+          <button type="button" class="inline-legal-link" data-open-modal="gdpr-modal">Zásad ochrany osobných údajov (GDPR)</button>.
+        </p>
+
         <p class="form-error hidden" id="booking-form-error" role="alert"></p>
 
         <div class="modal-footer-actions">
@@ -467,6 +485,137 @@
         >
           Otvoriť navigáciu v Google Maps
         </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modálne okno: Ochrana osobných údajov (GDPR) -->
+  <div class="modal-backdrop modal-layer-top hidden" id="gdpr-modal" role="dialog" aria-modal="true" aria-labelledby="gdpr-modal-title">
+    <div class="modal-panel modal-lg">
+      <div class="modal-header">
+        <div>
+          <p class="modal-kicker">Nariadenie (EÚ) 2016/679 (GDPR) · Zákon č. 18/2018 Z. z.</p>
+          <h2 id="gdpr-modal-title">Ochrana osobných údajov (GDPR)</h2>
+        </div>
+        <button type="button" class="icon-close-btn" data-close-modal aria-label="Zavrieť GDPR">✕</button>
+      </div>
+      <div class="legal-content">
+        <section class="legal-section">
+          <h3>1. Prevádzkovateľ osobných údajov</h3>
+          <p>
+            Prevádzkovateľom je spoločnosť <strong>D&amp;T CARS s.r.o.</strong>, so sídlom a prevádzkou
+            <strong>Kočánková 7, 851 04 Bratislava - Petržalka</strong>, Slovenská republika.
+            Kontakt pre otázky ochrany osobných údajov: <a href="mailto:dtcars@dtcars.sk">dtcars@dtcars.sk</a>,
+            tel.: <a href="tel:0905228241">0905 228 241</a>.
+          </p>
+        </section>
+
+        <section class="legal-section">
+          <h3>2. Aké údaje spracúvame a na aký účel</h3>
+          <p>
+            Prostredníctvom formulára nezáväznej objednávky spracúvame iba údaje, ktoré nám dobrovoľne poskytnete:
+            meno a priezvisko, telefónne číslo, e-mailovú adresu, údaje o vozidle (značka, model, rok výroby,
+            voliteľne EČV/VIN), preferovaný termín a popis požadovaných prác. Účelom je vypracovanie nezáväznej
+            cenovej ponuky, potvrdenie termínu a komunikácia ohľadom servisného zásahu.
+          </p>
+        </section>
+
+        <section class="legal-section">
+          <h3>3. Právny základ a doba uchovávania</h3>
+          <p>
+            Právnym základom spracúvania je vykonanie opatrení pred uzatvorením zmluvy na základe vašej žiadosti
+            (čl. 6 ods. 1 písm. b) GDPR) a oprávnený záujem na vybavení servisnej komunikácie. Údaje z nezáväzných
+            dopytov uchovávame maximálne 12 mesiacov od vybavenia dopytu, ak nedôjde k uzatvoreniu servisnej zákazky.
+            Údaje neposkytujeme tretím stranám na marketingové účely.
+          </p>
+        </section>
+
+        <section class="legal-section">
+          <h3>4. Vaše práva ako dotknutej osoby</h3>
+          <ul>
+            <li>Právo na prístup k osobným údajom a informácie o ich spracúvaní (čl. 15 GDPR).</li>
+            <li>Právo na opravu nesprávnych alebo neúplných údajov (čl. 16 GDPR).</li>
+            <li>Právo na vymazanie („právo na zabudnutie“) alebo obmedzenie spracúvania (čl. 17 a 18 GDPR).</li>
+            <li>Právo na prenosnosť údajov a právo namietať proti spracúvaniu (čl. 20 a 21 GDPR).</li>
+            <li>Právo podať sťažnosť na dozorný orgán: <strong>Úrad na ochranu osobných údajov SR</strong>, Hraničná 12, 820 07 Bratislava (<a href="https://dataprotection.gov.sk" target="_blank" rel="noopener noreferrer">dataprotection.gov.sk</a>).</li>
+          </ul>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modálne okno: Obchodné a reklamačné podmienky -->
+  <div class="modal-backdrop modal-layer-top hidden" id="terms-modal" role="dialog" aria-modal="true" aria-labelledby="terms-modal-title">
+    <div class="modal-panel modal-lg">
+      <div class="modal-header">
+        <div>
+          <p class="modal-kicker">Právne informácie prevádzkovateľa</p>
+          <h2 id="terms-modal-title">Obchodné a reklamačné podmienky</h2>
+        </div>
+        <button type="button" class="icon-close-btn" data-close-modal aria-label="Zavrieť obchodné podmienky">✕</button>
+      </div>
+      <div class="legal-content">
+        <section class="legal-section">
+          <h3>1. Nezáväzný charakter online kalkulačky</h3>
+          <p>
+            Ceny a odhadované časy zobrazené v 3D diagnostike a cenovej kalkulačke majú výhradne orientačný a informatívny
+            charakter. Konečná cena opravy a náhradných dielov je stanovená až po fyzickej obhliadke vozidla v servise
+            a vopred odsúhlasená so zákazníkom.
+          </p>
+        </section>
+
+        <section class="legal-section">
+          <h3>2. Objednávka servisu a zrušenie termínu</h3>
+          <p>
+            Odoslaním online formulára vzniká nezáväzný dopyt. Termín je záväzný až po jeho telefonickom alebo e-mailovom
+            potvrdení prijímacím technikom D&amp;T CARS s.r.o. Ak sa nemôžete dostaviť, informujte nás prosím vopred na
+            tel. čísle <a href="tel:0905228241">0905 228 241</a>.
+          </p>
+        </section>
+
+        <section class="legal-section">
+          <h3>3. Záruka a reklamácie</h3>
+          <p>
+            Na vykonané servisné práce a nami dodané nové náhradné diely poskytujeme zákonnú záruku v súlade s Občianskym
+            a Obchodným zákonníkom SR. Prípadnú reklamáciu je možné uplatniť osobne na prevádzke Kočánková 7, Bratislava -
+            Petržalka, alebo e-mailom na <a href="mailto:dtcars@dtcars.sk">dtcars@dtcars.sk</a>.
+          </p>
+        </section>
+
+        <section class="legal-section">
+          <h3>4. Autorské práva</h3>
+          <p>
+            Obsah tejto webovej stránky vrátane textov, grafiky a interaktívneho 3D rozhrania patrí spoločnosti
+            <strong>D&amp;T CARS s.r.o.</strong> Akékoľvek neoprávnené kopírovanie alebo šírenie bez písomného súhlasu je zakázané.
+          </p>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modálne okno: Zásady používania cookies -->
+  <div class="modal-backdrop modal-layer-top hidden" id="cookies-modal" role="dialog" aria-modal="true" aria-labelledby="cookies-modal-title">
+    <div class="modal-panel modal-md">
+      <div class="modal-header">
+        <div>
+          <p class="modal-kicker">Súkromie a lokálne ukladanie</p>
+          <h2 id="cookies-modal-title">Zásady používania cookies</h2>
+        </div>
+        <button type="button" class="icon-close-btn" data-close-modal aria-label="Zavrieť cookies">✕</button>
+      </div>
+      <div class="legal-content">
+        <section class="legal-section">
+          <h3>Technicky nevyhnutné ukladanie</h3>
+          <p>
+            Táto stránka <strong>nepoužíva žiadne reklamné, analytické ani sledovacie cookies tretích strán</strong>.
+          </p>
+          <p>
+            Pre vaše pohodlie využívame výhradne lokálne úložisko prehliadača (<code>localStorage</code>), v ktorom si
+            prehliadač pamätá vami zvolený typ vozidla a vybrané úkony v cenovej kalkulačke, aby ste o ne neprišli po
+            obnovení stránky. Tieto údaje neopúšťajú vaše zariadenie a kedykoľvek ich môžete vymazať tlačidlom
+            „Vymazať všetko“ v kalkulačke alebo v nastaveniach prehliadača.
+          </p>
+        </section>
       </div>
     </div>
   </div>

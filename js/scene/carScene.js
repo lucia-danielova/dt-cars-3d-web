@@ -142,16 +142,44 @@ export class CarShowroomScene {
     }
   }
 
+  getResponsiveFov(width, height) {
+    const aspect = width / Math.max(height, 1);
+    if (aspect >= 1.0) return 40;
+    const t = THREE.MathUtils.clamp((1.0 - aspect) / 0.55, 0, 1);
+    return Math.round(40 + t * 10);
+  }
+
+  getResponsiveCameraPreset(basePos, baseTarget) {
+    const width = this.container.clientWidth || window.innerWidth;
+    const height = this.container.clientHeight || window.innerHeight;
+    const aspect = width / Math.max(height, 1);
+
+    const target = baseTarget.clone();
+    const pos = basePos.clone();
+
+    if (aspect < 0.92) {
+      const t = THREE.MathUtils.clamp((0.92 - aspect) / 0.45, 0, 1);
+      const distScale = 1 + t * 0.42;
+      const offset = pos.clone().sub(target).multiplyScalar(distScale);
+      offset.y += t * 0.22;
+      target.y += t * 0.08;
+      pos.copy(target).add(offset);
+    }
+
+    return { pos, target };
+  }
+
   initRendererAndScene() {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x070b12);
-    this.scene.fog = new THREE.FogExp2(0x070b12, 0.042);
+    this.scene.fog = new THREE.FogExp2(0x070b12, 0.038);
 
     const width = this.container.clientWidth || window.innerWidth;
     const height = this.container.clientHeight || window.innerHeight;
 
-    this.camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 80);
-    this.camera.position.copy(DEFAULT_CAMERA_POS);
+    this.camera = new THREE.PerspectiveCamera(this.getResponsiveFov(width, height), width / height, 0.1, 80);
+    const initial = this.getResponsiveCameraPreset(DEFAULT_CAMERA_POS, DEFAULT_CAMERA_TARGET);
+    this.camera.position.copy(initial.pos);
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl,
@@ -159,7 +187,7 @@ export class CarShowroomScene {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.18;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
@@ -170,7 +198,7 @@ export class CarShowroomScene {
     // Mandatory studio environment map for metallic car paint & alloy reflections
     try {
       const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
-      this.envRenderTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
+      this.envRenderTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.035);
       this.scene.environment = this.envRenderTarget.texture;
       pmremGenerator.dispose();
     } catch (error) {
@@ -180,12 +208,12 @@ export class CarShowroomScene {
 
   initLightingAndShowroom() {
     // Cool sky / dark workshop floor hemisphere fill
-    const hemiLight = new THREE.HemisphereLight(0xbcd8f5, 0x0b111c, 0.72);
+    const hemiLight = new THREE.HemisphereLight(0xcbe2fa, 0x0b111c, 0.82);
     hemiLight.position.set(0, 12, 0);
     this.scene.add(hemiLight);
 
     // Warm primary key light (casts soft shadow)
-    const keyLight = new THREE.DirectionalLight(0xfff4e0, 2.1);
+    const keyLight = new THREE.DirectionalLight(0xfff6e8, 2.35);
     keyLight.position.set(6.5, 9.5, 5.5);
     if (!this.isSoftwareGl) {
       keyLight.castShadow = true;
@@ -203,26 +231,31 @@ export class CarShowroomScene {
     this.scene.add(keyLight);
 
     // Cool rear rim light for crisp silhouette separation
-    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 1.05);
-    rimLight.position.set(-6.0, 4.5, -6.5);
+    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 1.25);
+    rimLight.position.set(-6.0, 4.8, -6.5);
     this.scene.add(rimLight);
 
     // Studio overhead softboxes (skipped on software WebGL or unsupported GPUs)
     if (!this.isSoftwareGl) {
       try {
         RectAreaLightUniformsLib.init();
-        const topSoftbox = new THREE.RectAreaLight(0xe2f1ff, 2.8, 5.6, 2.2);
-        topSoftbox.position.set(0, 4.2, 0.2);
-        topSoftbox.lookAt(0, 0.5, 0.2);
+        const topSoftbox = new THREE.RectAreaLight(0xe8f4ff, 3.2, 6.2, 2.0);
+        topSoftbox.position.set(0, 4.1, 0.15);
+        topSoftbox.lookAt(0, 0.5, 0.15);
         this.scene.add(topSoftbox);
 
-        const sideStrip = new THREE.RectAreaLight(0xffe7ba, 1.5, 4.2, 0.7);
-        sideStrip.position.set(4.5, 1.8, 1.2);
-        sideStrip.lookAt(0, 0.8, 0.4);
+        const sideStrip = new THREE.RectAreaLight(0xffe9c2, 1.85, 4.6, 0.65);
+        sideStrip.position.set(4.5, 1.75, 1.2);
+        sideStrip.lookAt(0, 0.78, 0.3);
         this.scene.add(sideStrip);
+
+        const leftStrip = new THREE.RectAreaLight(0xbbe6ff, 1.25, 4.4, 0.65);
+        leftStrip.position.set(-4.5, 1.8, -0.6);
+        leftStrip.lookAt(0, 0.78, -0.2);
+        this.scene.add(leftStrip);
       } catch (error) {
         console.warn('RectAreaLight fallback to directional fill:', error);
-        const fillLight = new THREE.DirectionalLight(0xe2f1ff, 0.9);
+        const fillLight = new THREE.DirectionalLight(0xe2f1ff, 0.95);
         fillLight.position.set(-4, 6, 4);
         this.scene.add(fillLight);
       }
@@ -651,8 +684,12 @@ export class CarShowroomScene {
     if (!zone) return;
 
     this.activeZoneId = zoneId;
-    this.cameraGoalPos = new THREE.Vector3(...zone.cameraPos);
-    this.cameraGoalTarget = new THREE.Vector3(...zone.cameraTarget);
+    const preset = this.getResponsiveCameraPreset(
+      new THREE.Vector3(...zone.cameraPos),
+      new THREE.Vector3(...zone.cameraTarget)
+    );
+    this.cameraGoalPos = preset.pos;
+    this.cameraGoalTarget = preset.target;
 
     // Trigger articulated opening animation matching the selected zone
     this.animTargets.hood = zone.animation === 'hood' || this.partsOpenOverride ? 1 : 0;
@@ -672,8 +709,9 @@ export class CarShowroomScene {
     this.animTargets.doorLeft = 0;
     this.animTargets.doorRight = 0;
     this.animTargets.lightsBoost = 0;
-    this.cameraGoalPos = DEFAULT_CAMERA_POS.clone();
-    this.cameraGoalTarget = DEFAULT_CAMERA_TARGET.clone();
+    const preset = this.getResponsiveCameraPreset(DEFAULT_CAMERA_POS, DEFAULT_CAMERA_TARGET);
+    this.cameraGoalPos = preset.pos;
+    this.cameraGoalTarget = preset.target;
     this.updateHotspotActiveState();
     this.applyZoneHighlight();
     this.requestRender();
@@ -773,8 +811,11 @@ export class CarShowroomScene {
         return;
       }
 
-      const x = ((_projVec.x + 1) * 0.5) * width;
-      const y = ((-_projVec.y + 1) * 0.5) * height;
+      const rawX = ((_projVec.x + 1) * 0.5) * width;
+      const rawY = ((-_projVec.y + 1) * 0.5) * height;
+      const padX = Math.min(96, width * 0.24);
+      const x = THREE.MathUtils.clamp(rawX, padX, width - padX);
+      const y = THREE.MathUtils.clamp(rawY, 84, height - 84);
       element.style.opacity = '1';
       element.style.pointerEvents = 'auto';
       element.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0) translate(-50%, -50%)`;
@@ -883,6 +924,7 @@ export class CarShowroomScene {
       if (!this.renderer || !this.camera) return;
       const width = this.container.clientWidth || window.innerWidth;
       const height = this.container.clientHeight || window.innerHeight;
+      this.camera.fov = this.getResponsiveFov(width, height);
       this.camera.aspect = width / height;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(width, height);
